@@ -191,15 +191,21 @@ const app = createApp({
             };
 
             evtSource.onmessage = (event) => {
-                const data = JSON.parse(event.data);
+                let data;
+                try {
+                    data = JSON.parse(event.data);
+                } catch (e) {
+                    console.error('Error parseando evento SSE:', e, event.data);
+                    return;
+                }
 
                 if (data.type === 'reset') {
-                    const flow = identifyFlow(data.steps);
+                    const flow = identifyFlow(data.steps || []);
                     if (flow) {
                         runningFlow.value = flow;
                         isRunning.value = true;
                     }
-                    steps.value = data.steps.map(name => ({
+                    steps.value = (data.steps || []).map(name => ({
                         name,
                         status: 'pending',
                         screenshot: null,
@@ -213,13 +219,15 @@ const app = createApp({
                 }
 
                 if (data.type === 'step') {
-                    const step = steps.value[data.index];
-                    if (step) {
-                        step.status = data.status;
-                        if (data.screenshot) step.screenshot = data.screenshot;
-                        if (data.error) step.error = data.error;
+                    const idx = data.index;
+                    if (idx >= 0 && idx < steps.value.length) {
+                        const updated = { ...steps.value[idx] };
+                        if (data.status) updated.status = data.status;
+                        if (data.screenshot) updated.screenshot = data.screenshot;
+                        if (data.error) updated.error = data.error;
+                        // Usamos splice para que Vue 3 reaccione sin fallar
+                        steps.value.splice(idx, 1, updated);
                     }
-                    refreshIcons();
                 }
 
                 if (data.type === 'info') {
@@ -232,6 +240,9 @@ const app = createApp({
                     runningFlow.value = null;
                     if (!data.ok) {
                         addInfoLine(`Flujo ${flow || ''} finalizó con error.`);
+                        if (data.error) {
+                            addInfoLine(`Detalle: ${data.error}`);
+                        }
                     } else {
                         addInfoLine(`Flujo ${flow || ''} completado exitosamente.`);
                     }
@@ -247,7 +258,7 @@ const app = createApp({
                 if (data.type === 'recording_stopped') {
                     recording.value = false;
                     if (data.video_url) {
-                        videoUrl.value = data.video_url;
+                        videoUrl.value = data.video_url + '?t=' + Date.now();
                         addInfoLine('Grabación de video finalizada. Video disponible.');
                     }
                     refreshIcons();

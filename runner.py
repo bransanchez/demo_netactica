@@ -31,7 +31,10 @@ def build_driver():
     opts.set_capability("goog:loggingPrefs", {"performance": "ALL"})
     if config.HEADLESS:
         opts.add_argument("--headless=new")
-    opts.add_argument("--window-size=1440,900")
+    else:
+        # Hacemos que Chrome ocupe toda la pantalla para la grabación
+        opts.add_argument("--start-maximized")
+    
     d = webdriver.Chrome(options=opts)
     d.execute_cdp_cmd("Network.enable", {})
     return d
@@ -52,7 +55,6 @@ def run_flow():
         current = i
         bus.emit("step", index=i, name=STEPS[i], status="running")
         fn()
-        # --- PROTECCIÓN PARA LA CAPTURA ---
         shot = None
         try:
             png = driver.get_screenshot_as_png()
@@ -60,7 +62,6 @@ def run_flow():
                 shot = base64.b64encode(png).decode()
         except Exception as e:
             bus.emit("info", message=f"No se pudo tomar captura en el paso {i}: {e}")
-        # ----------------------------------
         bus.emit("step", index=i, name=STEPS[i], status="ok", screenshot=shot)
 
     try:
@@ -68,12 +69,24 @@ def run_flow():
         net = NetworkCollector(driver)
         net.start()
 
-        # --- GRABACIÓN DE VIDEO ---
-        rec = ScreenRecorder(filename=f"aereo_{int(time.time())}", fps=6, driver=driver)
+        # --- PREPARAR GRABACIÓN DE VIDEO (Solo ventana de Chrome) ---
+        # Damos un segundo para que la ventana se maximice
+        time.sleep(1.5) 
+        try:
+            rect = driver.get_window_rect()
+            chrome_bbox = {
+                "left": rect["x"], 
+                "top": rect["y"], 
+                "width": rect["width"], 
+                "height": rect["height"]
+            }
+        except Exception:
+            chrome_bbox = None # Fallback al monitor entero si falla
+
+        rec = ScreenRecorder(filename=f"aereo_{int(time.time())}", fps=6, bbox=chrome_bbox)
         rec.start()
         bus.emit("recording_started")
         
-        # --- FUNCIONES BLINDADAS ---
         def esperar_elemento(key, tiempo=None):
             t = tiempo if tiempo else config.TIEMPO_ESPERA
             return WebDriverWait(driver, t).until(EC.presence_of_element_located(loc(key)))
@@ -103,6 +116,8 @@ def run_flow():
         # 1) Login
         def login():
             driver.get(config.BASE_URL)
+            if not config.USERNAME or not config.PASSWORD:
+                bus.emit("info", message="AVISO: Variables NETA_USER o NETA_PASS no configuradas en el entorno.")
             esperar_elemento("login_user").send_keys(config.USERNAME)
             esperar_elemento("login_pass").send_keys(config.PASSWORD)
             esperar_elemento("login_service").send_keys(config.SERVICE)
@@ -275,7 +290,6 @@ def run_flow():
         bus.emit("step", index=idx, name=STEPS[idx], status="error", error=str(e))
         bus.emit("done", ok=False, error=traceback.format_exc())
     finally:
-        # --- DETENER GRABACIÓN ---
         if rec:
             rec.stop()
             video_url = rec.get_video_url()
@@ -319,7 +333,6 @@ def run_hotel():
         current = i
         bus.emit("step", index=i, name=HOTEL_STEPS[i], status="running")
         fn()
-        # --- PROTECCIÓN PARA LA CAPTURA ---
         shot = None
         try:
             png = driver.get_screenshot_as_png()
@@ -327,7 +340,6 @@ def run_hotel():
                 shot = base64.b64encode(png).decode()
         except Exception as e:
             bus.emit("info", message=f"No se pudo tomar captura en el paso {i}: {e}")
-        # ----------------------------------
         bus.emit("step", index=i, name=HOTEL_STEPS[i], status="ok", screenshot=shot)
 
     try:
@@ -335,12 +347,23 @@ def run_hotel():
         net = NetworkCollector(driver)
         net.start()
 
-        # --- GRABACIÓN DE VIDEO ---
-        rec = ScreenRecorder(filename=f"hotel_{int(time.time())}", fps=6, driver=driver)
+        # --- PREPARAR GRABACIÓN DE VIDEO (Solo ventana de Chrome) ---
+        time.sleep(1.5)
+        try:
+            rect = driver.get_window_rect()
+            chrome_bbox = {
+                "left": rect["x"], 
+                "top": rect["y"], 
+                "width": rect["width"], 
+                "height": rect["height"]
+            }
+        except Exception:
+            chrome_bbox = None
+
+        rec = ScreenRecorder(filename=f"hotel_{int(time.time())}", fps=6, bbox=chrome_bbox)
         rec.start()
         bus.emit("recording_started")
         
-        # Funciones blindadas (reutilizables)
         def esperar_elemento(key, tiempo=None):
             t = tiempo if tiempo else config.TIEMPO_ESPERA
             return WebDriverWait(driver, t).until(EC.presence_of_element_located(loc(key)))
@@ -370,6 +393,8 @@ def run_hotel():
         # 1) Preparar Reserva
         def preparar():
             driver.get(config.BASE_URL)
+            if not config.USERNAME or not config.PASSWORD:
+                bus.emit("info", message="AVISO: Variables NETA_USER o NETA_PASS no configuradas en el entorno.")
             esperar_elemento("login_user").send_keys(config.USERNAME)
             esperar_elemento("login_pass").send_keys(config.PASSWORD)
             esperar_elemento("login_service").send_keys(config.SERVICE)
@@ -525,7 +550,6 @@ def run_hotel():
             esperar_elemento("btn_pagar", 30)
             bus.emit("info", message="¡Módulo de pago de hotel alcanzado con éxito!")
 
-        # Ejecutar pasos
         step(0, preparar)
         step(1, buscar_hotel)
         step(2, seleccionar_hotel)
@@ -538,7 +562,6 @@ def run_hotel():
         bus.emit("step", index=idx, name=HOTEL_STEPS[idx], status="error", error=str(e))
         bus.emit("done", ok=False, error=traceback.format_exc())
     finally:
-        # --- DETENER GRABACIÓN ---
         if rec:
             rec.stop()
             video_url = rec.get_video_url()
