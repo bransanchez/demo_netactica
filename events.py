@@ -9,8 +9,6 @@ class EventBus:
 
     def emit(self, type_, **data):
         ev = dict(data)
-        # Las peticiones de red traen su propia clave "type" (XHR, Script, Document...).
-        # No debe pisar el tipo del evento: se guarda aparte como "rtype".
         if "type" in ev:
             ev["rtype"] = ev.pop("type")
         ev["type"] = type_
