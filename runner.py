@@ -1,4 +1,5 @@
 """Flujo Selenium: login -> reserva -> búsqueda -> selección -> datos -> pago."""
+import os
 import base64, traceback, time
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -25,7 +26,6 @@ STEPS = [
     "Datos del pasajero",
     "Módulo de pago"
 ]
-
 def build_driver():
     opts = webdriver.ChromeOptions()
     opts.set_capability("goog:loggingPrefs", {"performance": "ALL"})
@@ -34,7 +34,13 @@ def build_driver():
     else:
         # Hacemos que Chrome ocupe toda la pantalla para la grabación
         opts.add_argument("--start-maximized")
-    
+
+    # Opciones necesarias solo cuando corre dentro de Docker
+    if os.getenv("NETA_DOCKER") == "1":
+        opts.add_argument("--no-sandbox")
+        opts.add_argument("--disable-dev-shm-usage")
+        opts.add_argument("--window-size=1920,1080")
+
     d = webdriver.Chrome(options=opts)
     d.execute_cdp_cmd("Network.enable", {})
     return d
@@ -299,7 +305,7 @@ def run_flow():
             time.sleep(1)
             net.stop()
         if driver:
-            MANTENER_ABIERTO_PARA_DEBUG = True 
+            MANTENER_ABIERTO_PARA_DEBUG = False
             if not MANTENER_ABIERTO_PARA_DEBUG:
                 driver.quit()
             else:
@@ -571,7 +577,7 @@ def run_hotel():
             time.sleep(1)
             net.stop()
         if driver:
-            MANTENER_ABIERTO_PARA_DEBUG = True 
+            MANTENER_ABIERTO_PARA_DEBUG = False 
             if not MANTENER_ABIERTO_PARA_DEBUG:
                 driver.quit()
             else:

@@ -1,4 +1,6 @@
 """Grabador de pantalla: captura solo la ventana de Chrome como video MP4."""
+import os
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -21,9 +23,17 @@ class ScreenRecorder(threading.Thread):
         self.video_path = RECORDINGS_DIR / f"{self.filename}.mp4"
 
     def _determine_capture_bbox(self, sct):
-        # Si nos pasaron las coordenadas de Chrome, usamos esas
+        screen = sct.monitors[0]  # pantalla completa (virtual)
+
+        # Si nos pasaron las coordenadas de Chrome, las recortamos a la pantalla
         if self.bbox:
-            return self.bbox
+            left = max(self.bbox["left"], screen["left"])
+            top = max(self.bbox["top"], screen["top"])
+            right = min(self.bbox["left"] + self.bbox["width"], screen["left"] + screen["width"])
+            bottom = min(self.bbox["top"] + self.bbox["height"], screen["top"] + screen["height"])
+            if right > left and bottom > top:
+                return {"left": left, "top": top,
+                        "width": right - left, "height": bottom - top}
 
         # Si no, fallback al monitor primario
         monitors = sct.monitors
@@ -59,6 +69,34 @@ class ScreenRecorder(threading.Thread):
             pass
 
         return None
+
+    def _convert_to_h264(self):
+        if not self.video_path:
+            return
+
+        temporary_path = self.video_path.with_name(
+            f"{self.video_path.stem}_h264.tmp.mp4"
+        )
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", str(self.video_path),
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-movflags", "+faststart", str(temporary_path),
+                ],
+                check=True,
+                timeout=60,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if not temporary_path.exists() or temporary_path.stat().st_size == 0:
+                raise RuntimeError("ffmpeg did not create a valid output file")
+            os.replace(temporary_path, self.video_path)
+        except Exception:
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def run(self):
         interval = 1.0 / self.fps
@@ -98,10 +136,11 @@ class ScreenRecorder(threading.Thread):
         finally:
             if writer is not None:
                 writer.release()
+                self._convert_to_h264()
 
     def stop(self):
         self.stop_flag.set()
-        self.join(timeout=15)
+        self.join()
         return self.video_path
 
     def get_video_url(self):
