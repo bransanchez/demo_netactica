@@ -26,6 +26,7 @@ STEPS = [
     "Datos del pasajero",
     "Módulo de pago"
 ]
+
 def build_driver():
     opts = webdriver.ChromeOptions()
     opts.set_capability("goog:loggingPrefs", {"performance": "ALL"})
@@ -76,7 +77,6 @@ def run_flow():
         net.start()
 
         # --- PREPARAR GRABACIÓN DE VIDEO (Solo ventana de Chrome) ---
-        # Damos un segundo para que la ventana se maximice
         time.sleep(1.5) 
         try:
             rect = driver.get_window_rect()
@@ -87,7 +87,7 @@ def run_flow():
                 "height": rect["height"]
             }
         except Exception:
-            chrome_bbox = None # Fallback al monitor entero si falla
+            chrome_bbox = None
 
         rec = ScreenRecorder(filename=f"aereo_{int(time.time())}", fps=6, bbox=chrome_bbox)
         rec.start()
@@ -321,10 +321,12 @@ def run_flow():
 # ==========================================
 # --- FLUJO HOTELES ---
 # ==========================================
+# CORRECCIÓN: Ahora los pasos coinciden con la lógica real del script
 HOTEL_STEPS = [
-    "Preparar reserva (Hotel)",
+    "Iniciar sesión",
+    "Abrir módulo de reservas",
     "Buscar hoteles",
-    "Filtrar y seleccionar hotel",
+    "Seleccionar hotel",
     "Datos del pasajero (Hotel)",
     "Módulo de pago (Hotel)"
 ]
@@ -353,7 +355,7 @@ def run_hotel():
         net = NetworkCollector(driver)
         net.start()
 
-        # --- PREPARAR GRABACIÓN DE VIDEO (Solo ventana de Chrome) ---
+        # --- PREPARAR GRABACIÓN DE VIDEO ---
         time.sleep(1.5)
         try:
             rect = driver.get_window_rect()
@@ -396,8 +398,8 @@ def run_hotel():
             entrar_frame_seguro(config.FRAME_FLOW)
             time.sleep(1)
 
-        # 1) Preparar Reserva
-        def preparar():
+        # 1) Login
+        def login():
             driver.get(config.BASE_URL)
             if not config.USERNAME or not config.PASSWORD:
                 bus.emit("info", message="AVISO: Variables NETA_USER o NETA_PASS no configuradas en el entorno.")
@@ -407,7 +409,9 @@ def run_hotel():
             click_seguro("login_submit")
             WebDriverWait(driver, config.TIEMPO_ESPERA).until(lambda d: "Login.aspx" not in d.current_url)
             time.sleep(2) 
-            
+
+        # 2) Crear Reserva
+        def reservas():
             volver_al_inicio()
             click_seguro("crear_reserva")
             try:
@@ -434,7 +438,7 @@ def run_hotel():
             except TimeoutException:
                 pass
 
-        # 2) Buscar Hoteles
+        # 3) Buscar Hoteles
         def buscar_hotel():
             click_seguro("tab_hotel")
             time.sleep(3) 
@@ -487,7 +491,7 @@ def run_hotel():
             reconectar_iframe()
             esperar_elemento("hotel_categoria_2_estrellas", 60)
 
-        # 3) Seleccionar Hotel
+        # 4) Seleccionar Hotel
         def seleccionar_hotel():
             reconectar_iframe()
             time.sleep(2)
@@ -506,7 +510,7 @@ def run_hotel():
             driver.execute_script("arguments[0].click();", btn_sel)
             time.sleep(5) 
 
-        # 4) Datos del Pasajero
+        # 5) Datos del Pasajero
         def datos_hotel():
             bus.emit("info", message="Ingresando datos del pasajero...")
             reconectar_iframe()
@@ -549,18 +553,16 @@ def run_hotel():
             click_seguro("btn_continuar_datos")
             time.sleep(5)
 
-        # 5) Módulo de Pago
+        # 6) Módulo de Pago
         def pago_hotel():
             bus.emit("info", message="Esperando módulo de pago de hotel...")
             reconectar_iframe()
             esperar_elemento("btn_pagar", 30)
             bus.emit("info", message="¡Módulo de pago de hotel alcanzado con éxito!")
 
-        step(0, preparar)
-        step(1, buscar_hotel)
-        step(2, seleccionar_hotel)
-        step(3, datos_hotel)
-        step(4, pago_hotel)
+        # --- EJECUCIÓN DE PASOS ---
+        for i, fn in enumerate([login, reservas, buscar_hotel, seleccionar_hotel, datos_hotel, pago_hotel]):
+            step(i, fn)
         bus.emit("done", ok=True)
 
     except Exception as e:
