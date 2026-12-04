@@ -38,7 +38,7 @@
                     <i data-lucide="plane" style="width: 16px; height: 16px;"></i>
                     <span>{{ isRunning && runningFlow === 'Aéreo' ? 'Ejecutando...' : 'Ejecutar Aéreo' }}</span>
                 </button>
-                <button class="btn btn-hotel" :disabled="isRunning" @click="startFlow('/run_hotel', 'Hotel')">
+                <button class="btn btn-primary" :disabled="isRunning" @click="startFlow('/run_hotel', 'Hotel')">
                     <i data-lucide="building" style="width: 16px; height: 16px;"></i>
                     <span>{{ isRunning && runningFlow === 'Hotel' ? 'Ejecutando...' : 'Ejecutar Hotel' }}</span>
                 </button>
@@ -57,7 +57,7 @@
                     <span class="counter-badge" v-if="steps.length">{{ completedSteps }}/{{ steps.length }}</span>
                 </div>
                 <div class="card-body">
-                    <div v-if="!steps.length" style="padding: 24px; text-align: center; color: #64748b;">
+                    <div v-if="!steps.length" class="empty-state">
                         Inicia una ejecución para ver los pasos
                     </div>
                     <div v-for="(step, i) in steps" :key="i" class="step-item">
@@ -161,7 +161,7 @@
                                     </tr>
                                 </template>
                                 <tr v-if="!requests.length">
-                                    <td colspan="7" style="text-align: center; color: #64748b; padding: 28px;">
+                                    <td colspan="7" class="empty-state">
                                         Las peticiones de red aparecerán aquí durante la ejecución
                                     </td>
                                 </tr>
@@ -190,7 +190,7 @@
                                     <i data-lucide="video" style="width: 42px; height: 42px; color: #ef4444;"></i>
                                 </div>
                                 <span>Grabando proceso en curso...</span>
-                                <small style="color: #64748b;">El video estará disponible al finalizar la
+                                <small>El video estará disponible al finalizar la
                                     ejecución</small>
                             </div>
                             <div v-else class="video-placeholder">
@@ -198,7 +198,7 @@
                                     <i data-lucide="clapperboard" style="width: 42px; height: 42px;"></i>
                                 </div>
                                 <span>El video de la ejecución aparecerá aquí</span>
-                                <small style="color: #64748b;">Se graba automáticamente desde el login hasta el
+                                <small>Se graba automáticamente desde el login hasta el
                                     pago</small>
                             </div>
                             <div v-if="recording" class="video-recording-badge">
@@ -220,7 +220,7 @@
                     </div>
                     <div class="card-body">
                         <div class="info-log" ref="infoLogRef">
-                            <div v-if="!infoLines.length" style="padding: 16px; text-align: center; color: #64748b;">
+                            <div v-if="!infoLines.length" class="empty-state">
                                 Sin mensajes aún
                             </div>
                             <div v-for="(line, i) in infoLines" :key="i" class="info-line">
