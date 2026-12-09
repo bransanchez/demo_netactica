@@ -6,9 +6,10 @@ from events import bus
 MAX_BODY = 20000
 
 class NetworkCollector(threading.Thread):
-    def __init__(self, driver):
+    def __init__(self, driver, event_bus=bus):
         super().__init__(daemon=True)
         self.driver = driver
+        self.event_bus = event_bus
         self.reqs = {}
         self.stop_flag = threading.Event()
 
@@ -19,12 +20,12 @@ class NetworkCollector(threading.Thread):
                 for entry in self.driver.get_log("performance"):
                     self._handle(json.loads(entry["message"])["message"])
                 if last_error:
-                    bus.emit("info", message="Captura de red restablecida.")
+                    self.event_bus.emit("info", message="Captura de red restablecida.")
                     last_error = None
             except Exception as exc:
                 error = str(exc)
                 if error != last_error:
-                    bus.emit("info", message=f"Error capturando tráfico de red: {error}")
+                    self.event_bus.emit("info", message=f"Error capturando tráfico de red: {error}")
                     last_error = error
             time.sleep(0.25)
 
@@ -42,12 +43,12 @@ class NetworkCollector(threading.Thread):
                 "post_data": r.get("postData"), "t0": p["timestamp"],
                 "status": None, "state": "pending",
             }
-            bus.emit("net", **self.reqs[rid])
+            self.event_bus.emit("net", **self.reqs[rid])
         elif m == "Network.responseReceived" and rid in self.reqs:
             r = p["response"]
             self.reqs[rid].update(status=r["status"], mime=r.get("mimeType"),
                                   res_headers=r.get("headers", {}))
-            bus.emit("net", **self.reqs[rid])
+            self.event_bus.emit("net", **self.reqs[rid])
         elif m == "Network.loadingFinished" and rid in self.reqs:
             q = self.reqs[rid]
             q["state"] = "done"
@@ -59,7 +60,7 @@ class NetworkCollector(threading.Thread):
                     q["body"] = b.get("body", "")[:MAX_BODY]
                 except Exception:
                     pass
-            bus.emit("net", **q)
+            self.event_bus.emit("net", **q)
         elif m == "Network.loadingFailed" and rid in self.reqs:
             self.reqs[rid].update(state="failed", error=p.get("errorText"))
-            bus.emit("net", **self.reqs[rid])
+            self.event_bus.emit("net", **self.reqs[rid])

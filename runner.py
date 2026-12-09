@@ -9,11 +9,18 @@ from selenium.webdriver.common.keys import Keys
 from selenium.common.exceptions import ElementClickInterceptedException, ElementNotInteractableException, NoSuchElementException, TimeoutException
 
 import config
+import cancellation_state
 from events import bus
 from network import NetworkCollector
 from recorder import ScreenRecorder
 
 BY = {"css": By.CSS_SELECTOR, "xpath": By.XPATH, "id": By.ID}
+
+
+def _get_confirmed_itinerary(driver):
+    # TODO: verificar el estado "Confirmada" y extraer el itinerario de la página.
+    return None
+
 
 # ==========================================
 # --- FUNCIÓN COMPARTIDA DE PAGO ---
@@ -187,6 +194,8 @@ def run_flow():
     bus.emit("reset", steps=STEPS)
     driver, net, rec = None, None, None
     current = None
+    confirmed_itinerary = None
+    flow_succeeded = False
 
     def step(i, fn):
         nonlocal current
@@ -405,6 +414,7 @@ def run_flow():
 
         # --- NUEVO PASO: PAGO PROCESADO ---
         def pago_procesado():
+            nonlocal confirmed_itinerary
             reconectar_iframe()
             bus.emit("info", message="Haciendo clic en Pagar...")
             
@@ -424,11 +434,13 @@ def run_flow():
                 time.sleep(3) # Pequeña pausa para que renderice los elementos
             except Exception as e:
                 bus.emit("info", message=f"Aviso esperando carga: {e}")
+            confirmed_itinerary = _get_confirmed_itinerary(driver)
 
         for i, fn in enumerate([login, reservas, buscar, confirmar, datos, pago, pago_procesado]):
             step(i, fn)
         
         bus.emit("info", message="¡Flujo completado con éxito!")
+        flow_succeeded = True
         bus.emit("done", ok=True)
 
     except Exception as e:
@@ -444,18 +456,18 @@ def run_flow():
         if net:
             time.sleep(1)
             net.stop()
+            if net.ident is not None:
+                net.join(timeout=5)
+        network_stopped = net is None or not net.is_alive()
         if driver:
-            MANTENER_ABIERTO_PARA_DEBUG = False
-            if not MANTENER_ABIERTO_PARA_DEBUG:
+            retained = False
+            if (flow_succeeded and confirmed_itinerary and network_stopped
+                    and cancellation_state.REUSAR_SESION):
+                retained = cancellation_state.retain_session(driver, confirmed_itinerary)
+                if retained:
+                    bus.emit("pago_completado", itinerario=confirmed_itinerary)
+            if not retained:
                 driver.quit()
-            else:
-                bus.emit("info", message="Navegador mantenido abierto.")
-                while True:
-                    time.sleep(1)
-                    try:
-                        driver.title 
-                    except Exception:
-                        break
 
 
 # ==========================================
@@ -474,6 +486,8 @@ def run_hotel():
     bus.emit("reset", steps=HOTEL_STEPS)
     driver, net, rec = None, None, None
     current = None
+    confirmed_itinerary = None
+    flow_succeeded = False
 
     def step(i, fn):
         nonlocal current
@@ -680,6 +694,7 @@ def run_hotel():
 
         # --- NUEVO PASO: PAGO PROCESADO (Hotel) ---
         def pago_procesado():
+            nonlocal confirmed_itinerary
             reconectar_iframe()
             bus.emit("info", message="Haciendo clic en Pagar...")
             
@@ -698,11 +713,13 @@ def run_hotel():
                 time.sleep(3) 
             except Exception as e:
                 bus.emit("info", message=f"Aviso esperando carga: {e}")
+            confirmed_itinerary = _get_confirmed_itinerary(driver)
 
         for i, fn in enumerate([login, reservas, buscar_hotel, datos_hotel, pago_hotel, pago_procesado]):
             step(i, fn)
         
         bus.emit("info", message="¡Flujo completado con éxito!")
+        flow_succeeded = True
         bus.emit("done", ok=True)
 
     except Exception as e:
@@ -718,15 +735,15 @@ def run_hotel():
         if net:
             time.sleep(1)
             net.stop()
+            if net.ident is not None:
+                net.join(timeout=5)
+        network_stopped = net is None or not net.is_alive()
         if driver:
-            MANTENER_ABIERTO_PARA_DEBUG = False 
-            if not MANTENER_ABIERTO_PARA_DEBUG:
+            retained = False
+            if (flow_succeeded and confirmed_itinerary and network_stopped
+                    and cancellation_state.REUSAR_SESION):
+                retained = cancellation_state.retain_session(driver, confirmed_itinerary)
+                if retained:
+                    bus.emit("pago_completado", itinerario=confirmed_itinerary)
+            if not retained:
                 driver.quit()
-            else:
-                bus.emit("info", message="Navegador de Hotel mantenido abierto.")
-                while True:
-                    time.sleep(1)
-                    try:
-                        driver.title
-                    except Exception:
-                        break
