@@ -15,14 +15,149 @@ from recorder import ScreenRecorder
 
 BY = {"css": By.CSS_SELECTOR, "xpath": By.XPATH, "id": By.ID}
 
+# ==========================================
+# --- FUNCIÓN COMPARTIDA DE PAGO ---
+# ==========================================
+def llenar_pago_tarjeta(driver, esperar_elemento, click_seguro, config, frame_flow):
+    bus.emit("info", message="Seleccionando Tarjeta de Crédito...")
+    click_seguro("tab_tc")
+    time.sleep(3) 
+
+    # 1. Número de Tarjeta (TokenEx Iframe)
+    bus.emit("info", message="Buscando campo de número de tarjeta...")
+    try:
+        iframe_num = WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.XPATH, "//iframe[contains(@id, 'divTxtCardNumber')]")))
+        driver.switch_to.frame(iframe_num)
+        driver.execute_script("window.scrollBy(0, 200);")
+        el_num = WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.NAME, "cardNumber")))
+        el_num.send_keys("4111111111111111")
+        driver.switch_to.parent_frame()
+    except Exception as e:
+        bus.emit("info", message=f"❌ Error buscando número de tarjeta: {e}")
+        driver.switch_to.parent_frame()
+
+    bus.emit("info", message="Esperando validación de la tarjeta...")
+    time.sleep(4) 
+
+    # 2. Fecha de Vencimiento
+    bus.emit("info", message="Seleccionando fecha de vencimiento...")
+    try:
+        driver.execute_script("window.scrollBy(0, 300);")
+        time.sleep(1)
+        
+        select_mes = WebDriverWait(driver, 15).until(EC.presence_of_element_located(loc("tc_mes")))
+        driver.execute_script("arguments[0].click();", select_mes)
+        Select(select_mes).select_by_value("12")
+        time.sleep(1)
+        
+        select_anio = WebDriverWait(driver, 15).until(EC.presence_of_element_located(loc("tc_anio")))
+        driver.execute_script("arguments[0].click();", select_anio)
+        Select(select_anio).select_by_value("30") # 2030
+    except Exception as e:
+        bus.emit("info", message=f"❌ Error seleccionando fecha: {e}")
+
+    # 3. CVV (TokenEx Iframe)
+    bus.emit("info", message="Buscando campo de CVV...")
+    try:
+        iframe_cvv = WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.XPATH, "//iframe[contains(@id, 'divTxtCardCode')]")))
+        driver.switch_to.frame(iframe_cvv)
+        el_cvv = WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.NAME, "Data")))
+        el_cvv.send_keys("639")
+        driver.switch_to.parent_frame()
+    except Exception as e:
+        bus.emit("info", message=f"❌ Error buscando CVV: {e}")
+        driver.switch_to.parent_frame()
+
+    time.sleep(1)
+    
+    def set_val_js(key, value):
+        el = esperar_elemento(key)
+        driver.execute_script("arguments[0].scrollIntoView(true);", el)
+        time.sleep(0.5)
+        driver.execute_script("""
+            arguments[0].value = '';
+            arguments[0].value = arguments[1];
+            arguments[0].dispatchEvent(new Event('input', { bubbles: true }));
+            arguments[0].dispatchEvent(new Event('change', { bubbles: true }));
+            arguments[0].dispatchEvent(new Event('blur', { bubbles: true }));
+        """, el, value)
+        time.sleep(0.5)
+
+    # 4. LLENAR DATOS DEL TITULAR (Arriba)
+    bus.emit("info", message="Llenando datos del titular de la tarjeta...")
+    try:
+        driver.execute_script("window.scrollBy(0, 300);")
+        time.sleep(1)
+        
+        set_val_js("tc_nombre", config.PAX_NOMBRE)
+        set_val_js("tc_apellido", config.PAX_APELLIDO)
+        set_val_js("tc_doc", config.PAX_DOC)
+        set_val_js("tc_email", config.PAX_EMAIL)
+        set_val_js("tc_telefono", config.PAX_TELEFONO)
+            
+    except Exception as e:
+        bus.emit("info", message=f"❌ Error llenando datos del titular: {e}")
+
+    # 5. LLENAR EL RESTO (Sección de abajo, excepto la fecha)
+    bus.emit("info", message="Llenando dirección de facturación y otros datos...")
+    try:
+        set_val_js("tc_calle", "Calle 123")
+        
+        Select(esperar_elemento("tc_fiscal")).select_by_value("23") # Consumidor Final
+        Select(esperar_elemento("tc_genero")).select_by_value("2")  # Masculino
+        
+        Select(esperar_elemento("tc_pais")).select_by_value("CO")
+        time.sleep(3) 
+        
+        try:
+            Select(esperar_elemento("tc_provincia")).select_by_index(1)
+        except:
+            pass
+        time.sleep(3) 
+        
+        try:
+            Select(esperar_elemento("tc_ciudad")).select_by_index(1)
+        except:
+            pass
+            
+    except Exception as e:
+        bus.emit("info", message=f"❌ Error llenando dirección y otros datos: {e}")
+
+    # 6. DAR CLIC EN EL CHECKBOX
+    bus.emit("info", message="Copiando datos a la dirección de facturación (Checkbox)...")
+    try:
+        chk = esperar_elemento("tc_check_copiar")
+        driver.execute_script("arguments[0].scrollIntoView(true);", chk)
+        time.sleep(1)
+        driver.execute_script("arguments[0].click();", chk)
+        time.sleep(2) # Esperar que el JS copie los datos
+    except Exception as e:
+        bus.emit("info", message=f"❌ Error al dar clic en el Checkbox: {e}")
+
+    # 7. LLENAR FECHA DE NACIMIENTO (Después del checkbox para que no se borre)
+    bus.emit("info", message="Ingresando fecha de nacimiento...")
+    try:
+        set_val_js("tc_fecha_nacimiento", "01-01-1990") 
+    except Exception as e:
+        bus.emit("info", message=f"❌ Error ingresando fecha de nacimiento: {e}")
+
+    # Scroll final para ver el botón de pagar
+    driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+    time.sleep(2)
+    return True
+
+
+# ==========================================
 # --- FLUJO VUELOS ---
+# ==========================================
 STEPS = [
     "Iniciar sesión",
     "Abrir módulo de reservas",
     "Buscar vuelos (aéreo)",
     "Confirmar tarifa",
     "Datos del pasajero",
-    "Módulo de pago"
+    "Módulo de pago",
+    "Pago procesado"  # <-- Nuevo paso
 ]
 
 def build_driver():
@@ -58,6 +193,7 @@ def run_flow():
         current = i
         bus.emit("step", index=i, name=STEPS[i], status="running")
         fn()
+        # AQUI SE TOMA LA SCREENSHOT
         shot = None
         try:
             png = driver.get_screenshot_as_png()
@@ -112,7 +248,6 @@ def run_flow():
             entrar_frame_seguro(config.FRAME_FLOW)
             time.sleep(1)
 
-        # 1) Login
         def login():
             driver.get(config.BASE_URL)
             esperar_elemento("login_user").send_keys(config.USERNAME)
@@ -122,7 +257,6 @@ def run_flow():
             WebDriverWait(driver, config.TIEMPO_ESPERA).until(lambda d: "Login.aspx" not in d.current_url)
             time.sleep(2) 
 
-        # 2) Abrir módulo de reservas
         def reservas():
             volver_al_inicio()
             click_seguro("crear_reserva")
@@ -197,14 +331,12 @@ def run_flow():
             except Exception: 
                 pass
 
-        # 3) Buscar vuelos
         def buscar():
             click_seguro("buscar_aereo")
             time.sleep(10) 
             reconectar_iframe()
             esperar_elemento("resultado_ida", 60)
 
-        # 4) Confirmar tarifa (Incluye seleccionar vuelo internamente)
         def confirmar():
             el_ida = esperar_elemento("resultado_ida")
             driver.execute_script("arguments[0].scrollIntoView(true);", el_ida)
@@ -224,7 +356,6 @@ def run_flow():
             time.sleep(3)
             esperar_elemento("btn_tarifa_basica", 30)
 
-        # 5) Datos del pasajero
         def datos():
             click_seguro("btn_tarifa_basica")
             time.sleep(2)
@@ -262,7 +393,6 @@ def run_flow():
             esperar_elemento("pax_email").send_keys(config.PAX_EMAIL)
             esperar_elemento("pax_telefono").send_keys(config.PAX_TELEFONO)
 
-        # 6) Módulo de pago
         def pago():
             click_seguro("chk_terminos")
             click_seguro("btn_continuar_datos")
@@ -270,9 +400,35 @@ def run_flow():
             
             reconectar_iframe()
             esperar_elemento("btn_pagar", 30)
+            
+            llenar_pago_tarjeta(driver, esperar_elemento, click_seguro, config, config.FRAME_FLOW)
 
-        for i, fn in enumerate([login, reservas, buscar, confirmar, datos, pago]):
+        # --- NUEVO PASO: PAGO PROCESADO ---
+        def pago_procesado():
+            reconectar_iframe()
+            bus.emit("info", message="Haciendo clic en Pagar...")
+            
+            btn_pagar = WebDriverWait(driver, 20).until(EC.presence_of_element_located(loc("tc_btn_pagar")))
+            driver.execute_script("arguments[0].scrollIntoView(true);", btn_pagar)
+            time.sleep(1)
+            driver.execute_script("arguments[0].click();", btn_pagar)
+            
+            bus.emit("info", message="Procesando el pago, esperando confirmación de la página...")
+            time.sleep(20) # Esperar a que cargue la pasarela / confirmación
+            
+            # Esperar a que el documento esté completamente cargado
+            try:
+                WebDriverWait(driver, 30).until(
+                    lambda d: d.execute_script("return document.readyState") == "complete"
+                )
+                time.sleep(3) # Pequeña pausa para que renderice los elementos
+            except Exception as e:
+                bus.emit("info", message=f"Aviso esperando carga: {e}")
+
+        for i, fn in enumerate([login, reservas, buscar, confirmar, datos, pago, pago_procesado]):
             step(i, fn)
+        
+        bus.emit("info", message="¡Flujo completado con éxito!")
         bus.emit("done", ok=True)
 
     except Exception as e:
@@ -305,13 +461,13 @@ def run_flow():
 # ==========================================
 # --- FLUJO HOTELES ---
 # ==========================================
-# Se eliminó "Seleccionar hotel" de los pasos visuales
 HOTEL_STEPS = [
     "Iniciar sesión",
     "Abrir módulo de reservas",
     "Buscar hoteles",
     "Datos del pasajero (Hotel)",
-    "Módulo de pago (Hotel)"
+    "Módulo de pago (Hotel)",
+    "Pago procesado"  # <-- Nuevo paso
 ]
 
 def run_hotel():
@@ -324,6 +480,7 @@ def run_hotel():
         current = i
         bus.emit("step", index=i, name=HOTEL_STEPS[i], status="running")
         fn()
+        # AQUI SE TOMA LA SCREENSHOT
         shot = None
         try:
             png = driver.get_screenshot_as_png()
@@ -378,7 +535,6 @@ def run_hotel():
             entrar_frame_seguro(config.FRAME_FLOW)
             time.sleep(1)
 
-        # 1) Login
         def login():
             driver.get(config.BASE_URL)
             esperar_elemento("login_user").send_keys(config.USERNAME)
@@ -388,7 +544,6 @@ def run_hotel():
             WebDriverWait(driver, config.TIEMPO_ESPERA).until(lambda d: "Login.aspx" not in d.current_url)
             time.sleep(2) 
 
-        # 2) Abrir módulo de reservas
         def reservas():
             volver_al_inicio()
             click_seguro("crear_reserva")
@@ -456,16 +611,13 @@ def run_hotel():
             except Exception as e:
                 pass
 
-        # 3) Buscar hoteles
         def buscar_hotel():
             click_seguro("buscar_hotel")
             time.sleep(10) 
             reconectar_iframe()
             esperar_elemento("hotel_categoria_2_estrellas", 60)
 
-        # 4) Datos del pasajero (Ahora incluye la selección del hotel)
         def datos_hotel():
-            # --- INICIO LÓGICA OCULTA: SELECCIONAR HOTEL ---
             reconectar_iframe()
             time.sleep(2)
             try:
@@ -485,7 +637,6 @@ def run_hotel():
             reconectar_iframe()
             time.sleep(3)
             esperar_elemento("pax_titulo", 30)
-            # --- FIN LÓGICA OCULTA ---
 
             bus.emit("info", message="Ingresando datos del pasajero...")
             Select(esperar_elemento("pax_titulo")).select_by_value("0") 
@@ -517,7 +668,6 @@ def run_hotel():
             esperar_elemento("pax_email").send_keys(config.PAX_EMAIL)
             esperar_elemento("pax_telefono").send_keys(config.PAX_TELEFONO)
 
-        # 5) Módulo de pago
         def pago_hotel():
             click_seguro("chk_terminos")
             click_seguro("btn_continuar_datos")
@@ -525,10 +675,34 @@ def run_hotel():
             
             reconectar_iframe()
             esperar_elemento("btn_pagar", 30)
+            
+            llenar_pago_tarjeta(driver, esperar_elemento, click_seguro, config, config.FRAME_FLOW)
 
-        # --- EJECUCIÓN DE PASOS (Ahora son 5 pasos visuales) ---
-        for i, fn in enumerate([login, reservas, buscar_hotel, datos_hotel, pago_hotel]):
+        # --- NUEVO PASO: PAGO PROCESADO (Hotel) ---
+        def pago_procesado():
+            reconectar_iframe()
+            bus.emit("info", message="Haciendo clic en Pagar...")
+            
+            btn_pagar = WebDriverWait(driver, 20).until(EC.presence_of_element_located(loc("tc_btn_pagar")))
+            driver.execute_script("arguments[0].scrollIntoView(true);", btn_pagar)
+            time.sleep(1)
+            driver.execute_script("arguments[0].click();", btn_pagar)
+            
+            bus.emit("info", message="Procesando el pago, esperando confirmación de la página...")
+            time.sleep(20) 
+            
+            try:
+                WebDriverWait(driver, 30).until(
+                    lambda d: d.execute_script("return document.readyState") == "complete"
+                )
+                time.sleep(3) 
+            except Exception as e:
+                bus.emit("info", message=f"Aviso esperando carga: {e}")
+
+        for i, fn in enumerate([login, reservas, buscar_hotel, datos_hotel, pago_hotel, pago_procesado]):
             step(i, fn)
+        
+        bus.emit("info", message="¡Flujo completado con éxito!")
         bus.emit("done", ok=True)
 
     except Exception as e:
