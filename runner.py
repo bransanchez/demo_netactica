@@ -190,6 +190,19 @@ def loc(key):
         raise RuntimeError(f"Selector '{key}' no configurado")
     return BY[kind], val
 
+
+def login_netactica(driver, esperar_elemento, click_seguro):
+    driver.get(config.BASE_URL)
+    esperar_elemento("login_user").send_keys(config.USERNAME)
+    esperar_elemento("login_pass").send_keys(config.PASSWORD)
+    esperar_elemento("login_service").send_keys(config.SERVICE)
+    click_seguro("login_submit")
+    WebDriverWait(driver, config.TIEMPO_ESPERA).until(
+        lambda d: "Login.aspx" not in d.current_url
+    )
+    time.sleep(2)
+
+
 def run_flow():
     bus.emit("reset", steps=STEPS)
     driver, net, rec = None, None, None
@@ -258,13 +271,7 @@ def run_flow():
             time.sleep(1)
 
         def login():
-            driver.get(config.BASE_URL)
-            esperar_elemento("login_user").send_keys(config.USERNAME)
-            esperar_elemento("login_pass").send_keys(config.PASSWORD)
-            esperar_elemento("login_service").send_keys(config.SERVICE)
-            click_seguro("login_submit")
-            WebDriverWait(driver, config.TIEMPO_ESPERA).until(lambda d: "Login.aspx" not in d.current_url)
-            time.sleep(2) 
+            login_netactica(driver, esperar_elemento, click_seguro)
 
         def reservas():
             volver_al_inicio()
@@ -550,13 +557,7 @@ def run_hotel():
             time.sleep(1)
 
         def login():
-            driver.get(config.BASE_URL)
-            esperar_elemento("login_user").send_keys(config.USERNAME)
-            esperar_elemento("login_pass").send_keys(config.PASSWORD)
-            esperar_elemento("login_service").send_keys(config.SERVICE)
-            click_seguro("login_submit")
-            WebDriverWait(driver, config.TIEMPO_ESPERA).until(lambda d: "Login.aspx" not in d.current_url)
-            time.sleep(2) 
+            login_netactica(driver, esperar_elemento, click_seguro)
 
         def reservas():
             volver_al_inicio()

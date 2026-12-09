@@ -23,7 +23,9 @@ class ScreenRecorder(threading.Thread):
         self.video_path = RECORDINGS_DIR / f"{self.filename}.mp4"
 
     def _determine_capture_bbox(self, sct):
-        screen = sct.monitors[0]  # pantalla completa (virtual)
+        monitors = sct.monitors
+        screen = monitors[0]  # pantalla completa (virtual)
+        clipped_bbox = None
 
         # Si nos pasaron las coordenadas de Chrome, las recortamos a la pantalla
         if self.bbox:
@@ -32,15 +34,30 @@ class ScreenRecorder(threading.Thread):
             right = min(self.bbox["left"] + self.bbox["width"], screen["left"] + screen["width"])
             bottom = min(self.bbox["top"] + self.bbox["height"], screen["top"] + screen["height"])
             if right > left and bottom > top:
-                return {"left": left, "top": top,
-                        "width": right - left, "height": bottom - top}
+                clipped_bbox = {
+                    "left": left, "top": top,
+                    "width": right - left, "height": bottom - top,
+                }
 
-        # Si no, fallback al monitor primario
-        monitors = sct.monitors
-        for m in monitors[1:]:
-            if m.get("is_primary"):
-                return m
-        return monitors[0]
+        final_bbox = clipped_bbox
+        if final_bbox is None:
+            # Si no, fallback al monitor primario
+            for monitor in monitors[1:]:
+                if monitor.get("is_primary"):
+                    final_bbox = monitor
+                    break
+            if final_bbox is None:
+                final_bbox = screen
+
+        print(
+            "ScreenRecorder "
+            f"bbox_recibido={self.bbox!r} "
+            f"monitor_virtual={screen!r} "
+            f"bbox_recortado={clipped_bbox!r} "
+            f"bbox_final={final_bbox!r}",
+            flush=True,
+        )
+        return final_bbox
 
     def _create_video_writer(self, width, height):
         try:
