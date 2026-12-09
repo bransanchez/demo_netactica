@@ -57,7 +57,6 @@ SEL = {
     "tab_aereos":   ("xpath", "//span[contains(text(), 'Aéreos')]"),
     "origen":       ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_txtOrigin"),
     "destino":      ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_txtDestination"),
-    
     "fecha_ida":    ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_txtStartDate"),
     "fecha_vuelta": ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_txtEndDate"),
     "adultos":      ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_ddlAdults"),
@@ -93,22 +92,43 @@ SEL = {
 
     # --- MÓDULO DE PAGO ---
     "btn_pagar": ("xpath", "//input[contains(@id, 'btnPaymentMethodLOC')]"), 
+    
+    # --- PAGO CON TARJETA DE CRÉDITO ---
+    "tab_tc": ("xpath", "//span[contains(text(), 'Tarjeta de Crédito')]"),
+    
+    "tc_mes": ("xpath", "//select[contains(@id, 'ddlCardExpireMonth')]"),
+    "tc_anio": ("xpath", "//select[contains(@id, 'ddlCardExpireYear')]"),
+    
+    # --- CAMPOS DEL TITULAR (Arriba) ---
+    "tc_nombre": ("xpath", "//input[contains(@id, 'txtShopperFirstName')]"),
+    "tc_apellido": ("xpath", "//input[contains(@id, 'txtShopperLastName')]"),
+    "tc_doc": ("xpath", "//input[contains(@id, 'txtDocNumberP2P')]"),
+    "tc_email": ("xpath", "//input[contains(@id, 'txtEmailP2P')]"),
+    "tc_telefono": ("xpath", "//input[contains(@id, 'txtPhoneP2P')]"),
+    
+    # Checkbox para copiar datos
+    "tc_check_copiar": ("xpath", "//input[contains(@id, 'chkCopyDataToShopper')]"),
+    
+    # --- CAMPOS DE FACTURACIÓN (Abajo) ---
+    "tc_calle": ("xpath", "//input[contains(@id, 'txtStreetP2P')]"),
+    "tc_fecha_nacimiento": ("xpath", "//input[contains(@id, 'txtBornDate')]"), # <-- NUEVO
+    "tc_fiscal": ("xpath", "//select[contains(@id, 'ddlFiscalConditionPerson')]"),
+    "tc_genero": ("xpath", "//select[contains(@id, 'ddlGender')]"),
+    "tc_pais": ("xpath", "//select[contains(@id, 'ddlCountries')]"),
+    "tc_provincia": ("xpath", "//select[contains(@id, 'ddlProvinces')]"),
+    "tc_ciudad": ("xpath", "//select[contains(@id, 'ddlCities')]"),
+    "tc_btn_pagar": ("xpath", "//input[contains(@id, 'btnPaymentMethodCC')]"),
 
     # --- HOTEL ---
     "tab_hotel": ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_lblHotelTitle"),
-
     "hotel_destino": ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_txtCityDestination"),
     "hotel_destino_opt": ("xpath", "//ul[contains(@class,'ui-autocomplete')]//td[contains(text(),'Bogotá')]"),
-
     "hotel_checkin":  ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_txtCheckIn"),
     "hotel_checkout": ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_txtCheckOut"),
-
     "hotel_adultos":      ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_ddlAdults1_Hotel"),
     "hotel_habitaciones": ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_ddlRoomsCount_Hotel"),
     "hotel_ninos":        ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_ddlChilds1_Hotel"),
-
     "buscar_hotel": ("id", "ctl00_ctl00_NetSiteContentPlaceHolder_NetFulfillmentContentPlaceHolder_btnQuoteHotel"),
-
     "hotel_categoria_2_estrellas": ("id", "chk-category-3"),
     "hotel_seleccionar": ("xpath", "(//button[contains(text(),'Seleccionar')])[1]"),
 }
