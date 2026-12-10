@@ -5,6 +5,7 @@
  */
 
 const { createApp, ref, computed, nextTick, onMounted, onUnmounted } = Vue;
+const isCancellationPage = window.location.pathname === '/cancelar';
 
 const app = createApp({
     setup() {
@@ -20,6 +21,7 @@ const app = createApp({
         const recording = ref(false);
         const videoUrl = ref(null);
         const infoLogRef = ref(null);
+        const canCancel = ref(false);
 
         // Modal Lightbox
         const lightbox = ref({
@@ -130,6 +132,29 @@ const app = createApp({
                 });
         }
 
+        function openCancellation() {
+            window.open('/cancelar', '_blank');
+        }
+
+        function refreshCancellationAvailability() {
+            fetch('/pago_status')
+                .then(async res => {
+                    const result = await res.json();
+                    if (!res.ok) throw new Error(result.error || `HTTP ${res.status}`);
+                    canCancel.value = Boolean(result.available);
+                })
+                .catch(err => addInfoLine(`No se pudo consultar el pago: ${err.message}`));
+        }
+
+        function startCancellation() {
+            fetch('/cancelar/iniciar', { method: 'POST' })
+                .then(async res => {
+                    const result = await res.json();
+                    if (!res.ok) throw new Error(result.error || `HTTP ${res.status}`);
+                })
+                .catch(err => addInfoLine(`No se pudo iniciar la cancelación: ${err.message}`));
+        }
+
         // --- Lightbox ---
         function openLightbox(stepIndex) {
             const step = steps.value[stepIndex];
@@ -178,7 +203,9 @@ const app = createApp({
         let evtSource = null;
 
         function connectSSE() {
-            evtSource = new EventSource('/stream');
+            evtSource = new EventSource(
+                isCancellationPage ? '/cancelar/stream' : '/stream'
+            );
 
             evtSource.onopen = () => {
                 connected.value = true;
@@ -200,7 +227,9 @@ const app = createApp({
                 }
 
                 if (data.type === 'reset') {
-                    const flow = identifyFlow(data.steps || []);
+                    const flow = isCancellationPage
+                        ? 'Cancelación'
+                        : identifyFlow(data.steps || []);
                     if (flow) {
                         runningFlow.value = flow;
                         isRunning.value = true;
@@ -216,6 +245,10 @@ const app = createApp({
                     infoLines.value = [];
                     videoUrl.value = null;
                     refreshIcons();
+                }
+
+                if (data.type === 'pago_completado' && !isCancellationPage) {
+                    canCancel.value = Boolean(data.itinerario);
                 }
 
                 if (data.type === 'step') {
@@ -280,6 +313,11 @@ const app = createApp({
         // --- Lifecycle ---
         onMounted(() => {
             connectSSE();
+            if (isCancellationPage) {
+                startCancellation();
+            } else {
+                refreshCancellationAvailability();
+            }
             document.addEventListener('keydown', handleKeydown);
             refreshIcons();
         });
@@ -293,6 +331,7 @@ const app = createApp({
             connected,
             isRunning,
             runningFlow,
+            canCancel,
             steps,
             requests,
             infoLines,
@@ -309,6 +348,7 @@ const app = createApp({
             toggleDetail,
             formatDetail,
             startFlow,
+            openCancellation,
             openLightbox,
             closeLightbox,
             refreshIcons
