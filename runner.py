@@ -30,8 +30,22 @@ def leer_itinerario_confirmado(driver, timeout=30):
         texto = driver.find_element(By.TAG_NAME, "body").text
         m = (re.search(r"TravelItineraryId:\s*(\d+)", texto)
              or re.search(r"Itinerario\s*(\d{5,})", texto))
-        return m.group(1) if m else None
+        if m is None:
+            bus.emit(
+                "info",
+                message=f"Confirmación sin itinerario; body (200 chars): {texto[:200]!r}"
+            )
+            return None
+        return m.group(1)
     except TimeoutException:
+        try:
+            texto = driver.find_element(By.TAG_NAME, "body").text
+        except NoSuchElementException:
+            texto = ""
+        bus.emit(
+            "info",
+            message=f"Timeout leyendo confirmación; body (200 chars): {texto[:200]!r}"
+        )
         return None
     finally:
         driver.switch_to.default_content()
@@ -489,11 +503,30 @@ def run_flow():
         network_stopped = net is None or not net.is_alive()
         if driver:
             retained = False
+            retain_session_result = "no ejecutado"
             if (flow_succeeded and confirmed_itinerary is not None and network_stopped
                     and cancellation_state.REUSAR_SESION):
-                retained = cancellation_state.retain_session(driver, confirmed_itinerary)
+                retain_session_result = cancellation_state.retain_session(driver, confirmed_itinerary)
+                retained = retain_session_result
                 if retained:
                     bus.emit("pago_completado", itinerario=confirmed_itinerary)
+            failure_reasons = []
+            if not flow_succeeded:
+                failure_reasons.append("flow_succeeded=False")
+            if confirmed_itinerary is None:
+                failure_reasons.append("confirmed_itinerary=None")
+            if not network_stopped:
+                failure_reasons.append("network_stopped=False")
+            if not cancellation_state.REUSAR_SESION:
+                failure_reasons.append("REUSAR_SESION=False")
+            if not retained and retain_session_result != "no ejecutado":
+                failure_reasons.append(f"retain_session devolvió {retain_session_result!r}")
+            bus.emit("info", message=(
+                f"Diagnóstico retención Aéreo: flow_succeeded={flow_succeeded}, "
+                f"confirmed_itinerary={confirmed_itinerary!r}, network_stopped={network_stopped}, "
+                f"retain_session={retain_session_result!r}, retained={retained}; "
+                f"{'condición fallida: ' + ', '.join(failure_reasons) if failure_reasons else 'sin condiciones fallidas'}"
+            ))
             if not retained:
                 driver.quit()
 
@@ -770,10 +803,29 @@ def run_hotel():
         network_stopped = net is None or not net.is_alive()
         if driver:
             retained = False
+            retain_session_result = "no ejecutado"
             if (flow_succeeded and confirmed_itinerary is not None and network_stopped
                     and cancellation_state.REUSAR_SESION):
-                retained = cancellation_state.retain_session(driver, confirmed_itinerary)
+                retain_session_result = cancellation_state.retain_session(driver, confirmed_itinerary)
+                retained = retain_session_result
                 if retained:
                     bus.emit("pago_completado", itinerario=confirmed_itinerary)
+            failure_reasons = []
+            if not flow_succeeded:
+                failure_reasons.append("flow_succeeded=False")
+            if confirmed_itinerary is None:
+                failure_reasons.append("confirmed_itinerary=None")
+            if not network_stopped:
+                failure_reasons.append("network_stopped=False")
+            if not cancellation_state.REUSAR_SESION:
+                failure_reasons.append("REUSAR_SESION=False")
+            if not retained and retain_session_result != "no ejecutado":
+                failure_reasons.append(f"retain_session devolvió {retain_session_result!r}")
+            bus.emit("info", message=(
+                f"Diagnóstico retención Hotel: flow_succeeded={flow_succeeded}, "
+                f"confirmed_itinerary={confirmed_itinerary!r}, network_stopped={network_stopped}, "
+                f"retain_session={retain_session_result!r}, retained={retained}; "
+                f"{'condición fallida: ' + ', '.join(failure_reasons) if failure_reasons else 'sin condiciones fallidas'}"
+            ))
             if not retained:
                 driver.quit()
