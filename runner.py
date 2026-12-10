@@ -1,5 +1,6 @@
 """Flujo Selenium: login -> reserva -> búsqueda -> selección -> datos -> pago."""
 import os
+import re
 import base64, traceback, time
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -17,9 +18,29 @@ from recorder import ScreenRecorder
 BY = {"css": By.CSS_SELECTOR, "xpath": By.XPATH, "id": By.ID}
 
 
+def leer_itinerario_confirmado(driver, timeout=30):
+    try:
+        driver.switch_to.default_content()
+        driver.switch_to.frame(config.FRAME_TAB_1)
+        driver.switch_to.frame(config.FRAME_FLOW)
+        WebDriverWait(driver, timeout).until(
+            lambda d: "realizado con" in d.find_element(By.TAG_NAME, "body").text
+                      and "Aprobada" in d.find_element(By.TAG_NAME, "body").text
+        )
+        texto = driver.find_element(By.TAG_NAME, "body").text
+        m = (re.search(r"TravelItineraryId:\s*(\d+)", texto)
+             or re.search(r"Itinerario\s*(\d{5,})", texto))
+        return m.group(1) if m else None
+    except TimeoutException:
+        return None
+    finally:
+        driver.switch_to.default_content()
+        driver.switch_to.frame(config.FRAME_TAB_1)
+        driver.switch_to.frame(config.FRAME_FLOW)
+
+
 def _get_confirmed_itinerary(driver):
-    # TODO: verificar el estado "Confirmada" y extraer el itinerario de la página.
-    return None
+    return leer_itinerario_confirmado(driver)
 
 
 # ==========================================
@@ -468,7 +489,7 @@ def run_flow():
         network_stopped = net is None or not net.is_alive()
         if driver:
             retained = False
-            if (flow_succeeded and confirmed_itinerary and network_stopped
+            if (flow_succeeded and confirmed_itinerary is not None and network_stopped
                     and cancellation_state.REUSAR_SESION):
                 retained = cancellation_state.retain_session(driver, confirmed_itinerary)
                 if retained:
@@ -718,6 +739,14 @@ def run_hotel():
 
         for i, fn in enumerate([login, reservas, buscar_hotel, datos_hotel, pago_hotel, pago_procesado]):
             step(i, fn)
+
+        try:
+            os.makedirs("debug", exist_ok=True)
+            with open("debug/pago_debug.html", "w", encoding="utf-8") as f:
+                f.write(driver.page_source)
+            driver.save_screenshot("debug/pago_debug.png")
+        except Exception as e:
+            bus.emit("info", message=f"No se pudo guardar la depuración del pago: {e}")
         
         bus.emit("info", message="¡Flujo completado con éxito!")
         flow_succeeded = True
@@ -741,7 +770,7 @@ def run_hotel():
         network_stopped = net is None or not net.is_alive()
         if driver:
             retained = False
-            if (flow_succeeded and confirmed_itinerary and network_stopped
+            if (flow_succeeded and confirmed_itinerary is not None and network_stopped
                     and cancellation_state.REUSAR_SESION):
                 retained = cancellation_state.retain_session(driver, confirmed_itinerary)
                 if retained:
