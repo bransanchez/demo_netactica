@@ -1,0 +1,198 @@
+.main-content.developer-console-open {
+    max-width: none;
+    grid-template-columns: 340px minmax(320px, 1fr) minmax(300px, var(--developer-console-width, 420px));
+}
+
+.developer-console[hidden],
+.developer-console-panel[hidden] {
+    display: none;
+}
+
+.developer-console {
+    position: relative;
+    min-width: 0;
+    height: calc(100vh - 132px);
+    min-height: 480px;
+    max-height: 900px;
+    display: grid;
+    grid-template-rows: 48px 40px minmax(0, 1fr);
+    overflow: hidden;
+    color: #dbe5f2;
+    background: #0b1220;
+    border: 1px solid #2e405a;
+    border-radius: 10px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+    font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.developer-console-open-button {
+    color: #cbd5e1;
+    background: #1a293e;
+    border-color: #2e405a;
+}
+
+.developer-console-open-button:hover {
+    color: #eff6ff;
+    background: #223650;
+    border-color: #3b82f6;
+}
+
+.developer-console-resizer {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    bottom: 0;
+    left: -5px;
+    width: 10px;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.developer-console-resizer::after {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 4px;
+    width: 1px;
+    background: #415571;
+    content: "";
+}
+
+.developer-console-resizer:hover::after,
+.developer-console-resizer:focus-visible::after {
+    width: 2px;
+    background: #60a5fa;
+}
+
+.developer-console-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    padding: 0 12px 0 16px;
+    background: #132033;
+    border-bottom: 1px solid #2e405a;
+}
+
+.developer-console-header h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: #e2e8f0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.developer-console-header h2 svg {
+    width: 17px;
+    height: 17px;
+    color: #60a5fa;
+}
+
+.developer-console-icon-button {
+    display: inline-flex;
+    width: 30px;
+    height: 30px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: #94a3b8;
+    background: transparent;
+    border: 0;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.developer-console-icon-button:hover {
+    color: #e2e8f0;
+    background: #223650;
+}
+
+.developer-console-icon-button svg {
+    width: 16px;
+    height: 16px;
+}
+
+.developer-console-tabs {
+    display: flex;
+    min-width: 0;
+    background: #101a2b;
+    border-bottom: 1px solid #2e405a;
+}
+
+.developer-console-tabs button {
+    position: relative;
+    min-width: 74px;
+    padding: 0 14px;
+    color: #94a3b8;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+}
+
+.developer-console-tabs button:hover {
+    color: #dbe5f2;
+}
+
+.developer-console-tabs button.active {
+    color: #bfdbfe;
+}
+
+.developer-console-tabs button.active::after {
+    position: absolute;
+    right: 12px;
+    bottom: -1px;
+    left: 12px;
+    height: 2px;
+    background: #3b82f6;
+    content: "";
+}
+
+.developer-console-panel {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+}
+
+.developer-console-toolbar {
+    display: flex;
+    min-height: 38px;
+    align-items: center;
+    padding: 0 12px;
+    background: #101a2b;
+    border-bottom: 1px solid #25364d;
+}
+
+.developer-console-toolbar h3 {
+    margin: 0;
+    color: #cbd5e1;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.developer-console-empty {
+    display: grid;
+    min-height: 0;
+    flex: 1;
+    place-items: center;
+    padding: 20px;
+    color: #8191a8;
+    background: #0b1220;
+    font: 12px/1.5 "Cascadia Mono", Consolas, monospace;
+    text-align: center;
+}
+
+@media (max-width: 900px) {
+    .main-content.developer-console-open {
+        grid-template-columns: 340px minmax(320px, 1fr) minmax(300px, var(--developer-console-width, 420px));
+        overflow-x: auto;
+    }
+
+    .developer-console {
+        height: 520px;
+        min-height: 400px;
+    }
+}

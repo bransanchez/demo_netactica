@@ -7,6 +7,7 @@
     <title>Demo Netactica - Panel de Monitoreo</title>
     <!-- Estilos CSS externos -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/developer-console.css') }}">
     <!-- Vue 3 CDN -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons CDN -->
@@ -45,6 +46,11 @@
                 <button class="btn btn-primary" :disabled="isRunning" @click="startFlow('/run_hotel', 'Hotel')">
                     <i data-lucide="building" style="width: 16px; height: 16px;"></i>
                     <span>{{ isRunning && runningFlow === 'Hotel' ? 'Ejecutando...' : 'Ejecutar Hotel' }}</span>
+                </button>
+                <button id="developer-console-open" class="btn btn-primary developer-console-open-button" type="button"
+                    aria-controls="developer-console" aria-expanded="false">
+                    <i data-lucide="terminal-square" style="width: 16px; height: 16px;"></i>
+                    <span>Developer Tools</span>
                 </button>
             </div>
         </header>
@@ -340,6 +346,47 @@
                     </div>
                 </div>
             </div>
+
+            <aside id="developer-console" class="developer-console" aria-label="Developer Tools" hidden>
+                <div class="developer-console-resizer" role="separator" aria-orientation="vertical"
+                    aria-label="Cambiar ancho de Developer Tools" tabindex="0"></div>
+                <div class="developer-console-header">
+                    <h2>
+                        <i data-lucide="terminal-square" aria-hidden="true"></i>
+                        Developer Tools
+                    </h2>
+                    <button id="developer-console-close" class="developer-console-icon-button" type="button"
+                        aria-label="Cerrar Developer Tools" title="Cerrar">
+                        <i data-lucide="x" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div class="developer-console-tabs" role="tablist" aria-label="Developer Tools">
+                    <button id="developer-tab-console" class="active" type="button" role="tab"
+                        aria-selected="true" aria-controls="developer-panel-console" tabindex="0"
+                        data-developer-tab="console">Console</button>
+                    <button id="developer-tab-selenium" type="button" role="tab"
+                        aria-selected="false" aria-controls="developer-panel-selenium" tabindex="-1"
+                        data-developer-tab="selenium">Selenium</button>
+                    <button id="developer-tab-terminal" type="button" role="tab"
+                        aria-selected="false" aria-controls="developer-panel-terminal" tabindex="-1"
+                        data-developer-tab="terminal">Terminal</button>
+                </div>
+                <section id="developer-panel-console" class="developer-console-panel"
+                    role="tabpanel" aria-labelledby="developer-tab-console" data-developer-panel="console">
+                    <div class="developer-console-toolbar">
+                        <h3>Console Logs</h3>
+                    </div>
+                    <div class="developer-console-empty">No hay registros disponibles.</div>
+                </section>
+                <section id="developer-panel-selenium" class="developer-console-panel"
+                    role="tabpanel" aria-labelledby="developer-tab-selenium" data-developer-panel="selenium" hidden>
+                    <div class="developer-console-empty">No hay registros disponibles.</div>
+                </section>
+                <section id="developer-panel-terminal" class="developer-console-panel"
+                    role="tabpanel" aria-labelledby="developer-tab-terminal" data-developer-panel="terminal" hidden>
+                    <div class="developer-console-empty">No hay registros disponibles.</div>
+                </section>
+            </aside>
         </div>
 
         <!-- LIGHTBOX MODAL -->
@@ -390,6 +437,7 @@
 
     <!-- Script de la aplicación Vue externa -->
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/developer-console.js') }}"></script>
     <script>
         // Inicializar iconos de Lucide al cargar la página
         document.addEventListener('DOMContentLoaded', () => {
