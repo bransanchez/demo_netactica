@@ -450,6 +450,70 @@ body {
 }
 
 /* ========== TABLA DE NETWORK ========== */
+.network-card {
+    container-type: inline-size;
+}
+
+.network-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+}
+
+.network-search {
+    position: relative;
+    flex: 1 1 180px;
+}
+
+.network-search svg {
+    position: absolute;
+    top: 50%;
+    left: 10px;
+    width: 15px;
+    height: 15px;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    pointer-events: none;
+}
+
+.network-search input,
+.network-filters select {
+    min-height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    color: var(--text);
+    background: var(--inset);
+    color-scheme: dark;
+    font: inherit;
+    font-size: 13px;
+}
+
+.network-search input {
+    width: 100%;
+    padding-left: 32px;
+}
+
+.network-search input::placeholder {
+    color: var(--text-muted);
+}
+
+.network-errors {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.network-errors input {
+    accent-color: var(--primary);
+}
+
 .network-scroll {
     max-height: 520px;
     overflow: auto;
@@ -457,6 +521,7 @@ body {
 
 .network-table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     font-size: 13px;
 }
@@ -480,12 +545,21 @@ body {
     border-bottom: 1px solid var(--border);
 }
 
+.network-method { width: 72px; }
+.network-table th.network-type { width: 90px; }
+.network-status { width: 68px; }
+.network-table th.network-state { width: 80px; }
+.network-duration { width: 114px; }
+.network-table th.network-size { width: 78px; }
+
 .network-row {
     cursor: pointer;
     transition: background 0.15s;
 }
 
-.network-row:hover {
+.network-row:hover,
+.network-row:focus-within,
+.network-row-active {
     background: var(--card-hover);
 }
 
@@ -494,13 +568,67 @@ body {
     white-space: nowrap;
 }
 
-.network-url {
-    max-width: 350px;
+.network-row .network-type {
     overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.network-url,
+.network-time,
+.network-tabs button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.network-url {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    padding: 0;
+    text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--text-muted);
 }
+
+.network-url:focus-visible,
+.network-time:focus-visible,
+.network-tabs button:focus-visible,
+.network-tab-panel:focus-visible {
+    outline: 2px solid var(--info);
+    outline-offset: 2px;
+}
+
+.network-time {
+    display: grid;
+    gap: 5px;
+    width: 100%;
+    padding: 0;
+    text-align: left;
+}
+
+.network-timing-track {
+    display: flex;
+    height: 5px;
+    overflow: hidden;
+    border-radius: 5px;
+    background: var(--bg-light);
+}
+
+.network-phase-queued { background: #fb7185; }
+.network-phase-proxy { background: #22d3ee; }
+.network-phase-dns { background: #2dd4bf; }
+.network-phase-connect { background: #fbbf24; }
+.network-phase-tls { background: #c084fc; }
+.network-phase-send { background: #60a5fa; }
+.network-phase-wait,
+.network-phase-response { background: #93c5fd; }
+.network-phase-headers { background: #818cf8; }
+.network-phase-download { background: #34d399; }
+.network-phase-unmeasured { background: #64748b; }
 
 .badge {
     padding: 3px 8px;
@@ -525,18 +653,157 @@ body {
     color: #94a3b8;
 }
 
-.detail-box {
-    padding: 16px 20px;
-    background: rgba(0, 0, 0, 0.35);
-    border-radius: 8px;
+.network-table td.network-detail {
+    padding: 0;
+    background: var(--inset);
+}
+
+.network-tabs {
+    display: flex;
+    gap: 8px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.network-tabs button {
+    padding: 10px 8px;
+    border-bottom: 2px solid transparent;
+    color: var(--text-muted);
+}
+
+.network-tabs button[aria-selected="true"] {
+    border-color: var(--info);
+    color: var(--info);
+}
+
+.network-tab-panel {
+    padding: 14px 16px;
+    max-height: 320px;
+    overflow: auto;
+}
+
+.network-tab-panel h4 {
+    margin-bottom: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--info);
+}
+
+.network-tab-panel h4:not(:first-child) {
+    margin-top: 16px;
+}
+
+.network-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 150px) minmax(0, 1fr);
+    gap: 5px 12px;
+    overflow-wrap: anywhere;
+}
+
+.network-fields dt,
+.network-muted {
+    color: var(--text-muted);
+}
+
+.network-fields dd {
+    white-space: pre-wrap;
+}
+
+.network-payload {
+    margin: 8px 0 0;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
     font-family: 'Cascadia Code', 'Fira Code', monospace;
     font-size: 12px;
     white-space: pre-wrap;
-    word-break: break-all;
-    max-height: 350px;
-    overflow-y: auto;
-    color: #94a3b8;
+    overflow-wrap: anywhere;
+}
+
+.network-response-error {
+    color: #fca5a5;
+    overflow-wrap: anywhere;
+}
+
+.network-timing-tooltip {
+    position: fixed;
+    z-index: 50;
+    top: 0;
+    left: 0;
+    width: 290px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    padding: 12px;
     border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    pointer-events: none;
+    font-size: 12px;
+}
+
+.network-timing-summary {
+    max-width: 440px;
+}
+
+.network-timing-total {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.network-timing-legend {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 5px 12px;
+    margin-top: 8px;
+}
+
+.network-timing-legend dt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+}
+
+.network-timing-legend dt span {
+    flex: 0 0 7px;
+    height: 7px;
+    border-radius: 50%;
+}
+
+.network-timing-legend dd {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 640px) {
+    .network-table th.network-type,
+    .network-table th.network-state,
+    .network-table th.network-size,
+    .network-row .network-type,
+    .network-row .network-state,
+    .network-row .network-size {
+        display: none;
+    }
+}
+
+@container (max-width: 420px) {
+    .network-table th,
+    .network-table td {
+        padding: 8px;
+    }
+
+    .network-method { width: 62px; }
+    .network-status { width: 60px; }
+    .network-duration { width: 86px; }
+
+    .network-fields {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    }
 }
 
 /* ========== INFO LOG ========== */

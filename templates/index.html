@@ -120,33 +120,55 @@
             <!-- COLUMNA DERECHA: NETWORK + VIDEO + LOG -->
             <div style="display: flex; flex-direction: column; gap: 24px;">
                 <!-- NETWORK -->
-                <div class="card">
+                <div class="card network-card">
                     <div class="card-header">
                         <h3>
                             <i data-lucide="activity" style="width: 18px; height: 18px; color: #34d399;"></i>
                             Peticiones de Red
                         </h3>
-                        <span class="counter-badge">{{ requests.length }}</span>
+                        <span class="counter-badge">{{ filteredRequests.length === requests.length
+                            ? requests.length : filteredRequests.length + ' / ' + requests.length }}</span>
+                    </div>
+                    <div class="network-filters">
+                        <label class="network-search">
+                            <i data-lucide="search" aria-hidden="true"></i>
+                            <input v-model="networkQuery" type="search" aria-label="Buscar peticiones"
+                                placeholder="Buscar peticiones">
+                        </label>
+                        <select v-model="networkType" aria-label="Tipo de petición">
+                            <option value="">Todos los tipos</option>
+                            <option v-for="type in requestTypes" :key="type" :value="type">{{ type }}</option>
+                        </select>
+                        <label class="network-errors">
+                            <input v-model="networkErrorsOnly" type="checkbox"> Solo errores
+                        </label>
                     </div>
                     <div class="network-scroll">
                         <table class="network-table">
                             <thead>
                                 <tr>
-                                    <th>Método</th>
-                                    <th>Tipo</th>
+                                    <th class="network-method">Método</th>
+                                    <th class="network-type">Tipo</th>
                                     <th>URL</th>
-                                    <th>Status</th>
-                                    <th>Estado</th>
-                                    <th>Tiempo</th>
-                                    <th>Tamaño</th>
+                                    <th class="network-status">Status</th>
+                                    <th class="network-state">Estado</th>
+                                    <th class="network-duration">Tiempo</th>
+                                    <th class="network-size">Tamaño</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <template v-for="req in sortedRequests" :key="req.id">
-                                    <tr class="network-row" @click="toggleDetail(req.id)">
+                                <template v-for="req in filteredRequests" :key="req.id">
+                                    <tr class="network-row" :class="{ 'network-row-active': expandedReq === req.id }"
+                                        @click="toggleDetail(req.id)">
                                         <td><b>{{ req.method }}</b></td>
-                                        <td>{{ req.rtype || '—' }}</td>
-                                        <td class="network-url" :title="req.url">{{ truncateUrl(req.url) }}</td>
+                                        <td class="network-type" :title="req.rtype">{{ req.rtype || '—' }}</td>
+                                        <td>
+                                            <button type="button" class="network-url" :title="req.url"
+                                                :aria-label="req.url" :aria-expanded="expandedReq === req.id"
+                                                @click.stop="toggleDetail(req.id)">
+                                                {{ truncateUrl(req.url) }}
+                                            </button>
+                                        </td>
                                         <td>
                                             <span v-if="req.status != null" class="badge"
                                                 :class="req.status < 400 ? 'badge-ok' : 'badge-error'">
@@ -154,24 +176,107 @@
                                             </span>
                                             <span v-else class="badge badge-pending">...</span>
                                         </td>
-                                        <td>{{ stateLabel(req.state) }}</td>
-                                        <td>{{ req.time_ms != null ? req.time_ms + ' ms' : '...' }}</td>
-                                        <td>{{ req.size != null ? (req.size / 1024).toFixed(1) + ' KB' : '...' }}</td>
+                                        <td class="network-state">{{ stateLabel(req.state) }}</td>
+                                        <td>
+                                            <button v-if="req.time_ms != null" type="button" class="network-time"
+                                                :aria-label="'Timing, ' + formatDuration(req.time_ms)"
+                                                :aria-describedby="timingTooltipId === req.id ? 'network-timing-tooltip' : null"
+                                                @mouseenter="showTimingTooltip(req.id, $event)" @mouseleave="hideTimingTooltip"
+                                                @focus="showTimingTooltip(req.id, $event)" @blur="hideTimingTooltip"
+                                                @click.stop="toggleDetail(req.id, 'timing')">
+                                                {{ formatDuration(req.time_ms) }}
+                                                <span class="network-timing-track" aria-hidden="true">
+                                                    <span v-for="(segment, index) in timingSegments(req)" :key="index"
+                                                        :class="'network-phase-' + segment.phase"
+                                                        :style="{ width: segment.width }"></span>
+                                                </span>
+                                            </button>
+                                            <span v-else class="network-muted">{{ req.state === 'pending' ? 'En curso' : '—' }}</span>
+                                        </td>
+                                        <td class="network-size">{{ req.size != null ? (req.size / 1024).toFixed(1) + ' KB' : '—' }}</td>
                                     </tr>
-                                    <tr v-if="expandedReq === req.id">
-                                        <td colspan="7">
-                                            <div class="detail-box">{{ formatDetail(req) }}</div>
+                                    <tr v-if="expandedReq === req.id" class="network-detail-row">
+                                        <td colspan="7" class="network-detail">
+                                            <div class="network-tabs" role="tablist" aria-label="Detalle de la petición"
+                                                @keydown="navigateNetworkTabs">
+                                                <button v-for="tab in networkTabs" :key="tab.id" type="button" role="tab"
+                                                    :id="'network-tab-' + tab.id" :aria-selected="activeNetworkTab === tab.id"
+                                                    :tabindex="activeNetworkTab === tab.id ? 0 : -1"
+                                                    :aria-controls="'network-panel-' + tab.id" @click="activeNetworkTab = tab.id">
+                                                    {{ tab.label }}
+                                                </button>
+                                            </div>
+                                            <div v-show="activeNetworkTab === 'headers'" class="network-tab-panel"
+                                                id="network-panel-headers" role="tabpanel" aria-labelledby="network-tab-headers" tabindex="0">
+                                                <h4>General</h4>
+                                                <dl class="network-fields">
+                                                    <dt>URL</dt><dd>{{ req.url }}</dd>
+                                                    <dt>Método</dt><dd>{{ req.method }}</dd>
+                                                    <dt>Tipo</dt><dd>{{ req.rtype || '—' }}</dd>
+                                                    <dt>Status</dt><dd>{{ req.status ?? '—' }}</dd>
+                                                    <dt>Estado</dt><dd>{{ stateLabel(req.state) }}</dd>
+                                                    <template v-if="req.remote_ip">
+                                                        <dt>Dirección remota</dt>
+                                                        <dd>{{ req.remote_ip }}<span v-if="req.remote_port"> · Puerto {{ req.remote_port }}</span></dd>
+                                                    </template>
+                                                </dl>
+                                                <h4>Cabeceras de respuesta</h4>
+                                                <dl v-if="Object.keys(req.res_headers || {}).length" class="network-fields">
+                                                    <template v-for="(value, name) in req.res_headers" :key="name">
+                                                        <dt>{{ name }}</dt><dd>{{ value }}</dd>
+                                                    </template>
+                                                </dl>
+                                                <p v-else class="network-muted">Sin cabeceras registradas.</p>
+                                                <h4>Cabeceras de petición</h4>
+                                                <dl v-if="Object.keys(req.req_headers || {}).length" class="network-fields">
+                                                    <template v-for="(value, name) in req.req_headers" :key="name">
+                                                        <dt>{{ name }}</dt><dd>{{ value }}</dd>
+                                                    </template>
+                                                </dl>
+                                                <p v-else class="network-muted">Sin cabeceras registradas.</p>
+                                                <template v-if="req.post_data">
+                                                    <h4>Payload de la petición</h4>
+                                                    <pre class="network-payload">{{ req.post_data }}</pre>
+                                                </template>
+                                            </div>
+                                            <div v-show="activeNetworkTab === 'response'" class="network-tab-panel"
+                                                id="network-panel-response" role="tabpanel" aria-labelledby="network-tab-response" tabindex="0">
+                                                <dl v-if="req.mime || req.size != null" class="network-fields">
+                                                    <template v-if="req.mime"><dt>Tipo MIME</dt><dd>{{ req.mime }}</dd></template>
+                                                    <template v-if="req.size != null"><dt>Tamaño transferido</dt><dd>{{ req.size }} bytes</dd></template>
+                                                </dl>
+                                                <p v-if="req.error" class="network-response-error">{{ req.error }}</p>
+                                                <p v-if="req.body_base64 || req.body_truncated" class="network-muted">
+                                                    {{ [req.body_base64 ? 'Contenido codificado en Base64' : '',
+                                                        req.body_truncated ? 'Cuerpo truncado por el límite de captura' : ''].filter(Boolean).join(' · ') }}
+                                                </p>
+                                                <pre v-if="req.body" class="network-payload">{{ req.body }}</pre>
+                                                <p v-else class="network-muted">{{ req.body === '' ? 'Respuesta sin contenido.'
+                                                    : req.state === 'pending' ? 'Esperando la respuesta.' : 'Cuerpo de la respuesta no disponible.' }}</p>
+                                            </div>
+                                            <div v-show="activeNetworkTab === 'timing'" class="network-tab-panel"
+                                                id="network-panel-timing" role="tabpanel" aria-labelledby="network-tab-timing" tabindex="0">
+                                                <network-timing :request="req"></network-timing>
+                                            </div>
                                         </td>
                                     </tr>
                                 </template>
-                                <tr v-if="!requests.length">
+                                <tr v-if="!filteredRequests.length">
                                     <td colspan="7" class="empty-state">
-                                        Las peticiones de red aparecerán aquí durante la ejecución
+                                        {{ requests.length ? 'Ninguna petición coincide con los filtros.'
+                                            : 'Las peticiones de red aparecerán aquí durante la ejecución' }}
                                     </td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
+                    <teleport to="body">
+                        <div v-if="timingTooltipRequest" id="network-timing-tooltip" role="tooltip"
+                            ref="timingTooltipRef" class="network-timing-tooltip"
+                            :style="timingTooltipPosition || { visibility: 'hidden' }">
+                            <network-timing :request="timingTooltipRequest"></network-timing>
+                        </div>
+                    </teleport>
                 </div>
 
                 <!-- VIDEO DE GRABACIÓN -->
@@ -260,6 +365,27 @@
             </div>
         </Transition>
     </div>
+    <template id="network-timing-template">
+        <div class="network-timing-summary">
+            <template v-if="request.time_ms != null">
+                <div class="network-timing-total">
+                    <span>Tiempo total</span><strong>{{ formatDuration(request.time_ms) }}</strong>
+                </div>
+                <div class="network-timing-track" aria-hidden="true">
+                    <span v-for="(segment, index) in timingSegments(request)" :key="index"
+                        :class="'network-phase-' + segment.phase" :style="{ width: segment.width }"></span>
+                </div>
+                <dl class="network-timing-legend">
+                    <template v-for="(ms, phase) in totals" :key="phase">
+                        <dt><span :class="'network-phase-' + phase" aria-hidden="true"></span>{{ timingLabels[phase] }}</dt>
+                        <dd>{{ formatDuration(ms) }}</dd>
+                    </template>
+                </dl>
+            </template>
+            <p v-else class="network-muted">{{ request.state === 'pending' ? 'La petición sigue en curso.'
+                : 'Tiempo de la petición no disponible.' }}</p>
+        </div>
+    </template>
     {% endraw %}
 
     <!-- Script de la aplicación Vue externa -->
