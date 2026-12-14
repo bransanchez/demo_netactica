@@ -5,12 +5,89 @@ from events import bus
 
 MAX_BODY = 20000
 
+
+def _response_details(request, response):
+    request.update(
+        status=response["status"],
+        mime=response.get("mimeType"),
+        remote_ip=response.get("remoteIPAddress"),
+        remote_port=response.get("remotePort"),
+        res_headers=response.get("headers", {}),
+    )
+
+
+def _finish_timing(request, end, timing, downloaded):
+    start = request["t0"]
+    total = max(0, round((end - start) * 1000, 3))
+    request["time_ms"] = total
+    if not timing or "requestTime" not in timing:
+        return
+
+    baseline = round((timing["requestTime"] - start) * 1000, 3)
+
+    def offset(field):
+        value = timing.get(field, -1)
+        return round(baseline + value, 3) if value >= 0 else None
+
+    ssl_start, ssl_end = offset("sslStart"), offset("sslEnd")
+    connect_start, connect_end = offset("connectStart"), offset("connectEnd")
+    has_ssl = (
+        None not in (connect_start, ssl_start, ssl_end, connect_end)
+        and connect_start <= ssl_start < ssl_end <= connect_end
+    )
+    # CDP includes the TLS handshake within the initial connection interval.
+    connection = [("connect", connect_start, connect_end)]
+    if has_ssl:
+        connection = [
+            ("connect", connect_start, ssl_start),
+            ("tls", ssl_start, ssl_end),
+            ("connect", ssl_end, connect_end),
+        ]
+    headers_start = offset("receiveHeadersStart")
+    headers_end = offset("receiveHeadersEnd")
+    send_end = offset("sendEnd")
+    waiting = (
+        ("wait", send_end, headers_start) if headers_start is not None
+        else ("response", send_end, headers_end)
+    )
+    intervals = [
+        ("queued", 0, baseline),
+        ("proxy", offset("proxyStart"), offset("proxyEnd")),
+        ("dns", offset("dnsStart"), offset("dnsEnd")),
+        *connection,
+        ("send", offset("sendStart"), send_end),
+        waiting,
+        ("headers", headers_start, headers_end),
+        ("download", headers_end, total if downloaded else None),
+    ]
+
+    segments = []
+    cursor = 0
+    for phase, phase_start, phase_end in intervals:
+        if phase_start is None or phase_end is None:
+            continue
+        phase_start = min(total, max(cursor, phase_start))
+        phase_end = min(total, phase_end)
+        if phase_end <= phase_start:
+            continue
+        if phase_start > cursor:
+            segments.append({"phase": "unmeasured", "ms": phase_start - cursor})
+        segments.append({"phase": phase, "ms": phase_end - phase_start})
+        cursor = phase_end
+
+    if segments:
+        if total > cursor:
+            segments.append({"phase": "unmeasured", "ms": total - cursor})
+        request["timing_segments"] = segments
+
+
 class NetworkCollector(threading.Thread):
     def __init__(self, driver, event_bus=bus):
         super().__init__(daemon=True)
         self.driver = driver
         self.event_bus = event_bus
         self.reqs = {}
+        self.timings = {}
         self.stop_flag = threading.Event()
 
     def run(self):
@@ -36,31 +113,48 @@ class NetworkCollector(threading.Thread):
         m, p = msg.get("method"), msg.get("params", {})
         rid = p.get("requestId")
         if m == "Network.requestWillBeSent":
+            timestamp = p["timestamp"]
+            redirect = p.get("redirectResponse")
+            previous = self.reqs.get(rid)
+            self.timings.pop(rid, None)
+            if redirect and previous:
+                _response_details(previous, redirect)
+                previous.update(state="done", size=redirect.get("encodedDataLength"))
+                _finish_timing(previous, timestamp, redirect.get("timing"), downloaded=False)
+                self.event_bus.emit("net", **previous)
+
             r = p["request"]
             self.reqs[rid] = {
-                "id": rid, "url": r["url"], "method": r["method"],
+                "id": f"{rid}:{timestamp}" if previous else rid,
+                "url": r["url"], "method": r["method"],
                 "type": p.get("type", ""), "req_headers": r.get("headers", {}),
-                "post_data": r.get("postData"), "t0": p["timestamp"],
+                "post_data": r.get("postData"), "t0": timestamp,
                 "status": None, "state": "pending",
             }
             self.event_bus.emit("net", **self.reqs[rid])
         elif m == "Network.responseReceived" and rid in self.reqs:
             r = p["response"]
-            self.reqs[rid].update(status=r["status"], mime=r.get("mimeType"),
-                                  res_headers=r.get("headers", {}))
-            self.event_bus.emit("net", **self.reqs[rid])
+            q = self.reqs[rid]
+            _response_details(q, r)
+            q["type"] = p.get("type") or q["type"]
+            self.timings[rid] = r.get("timing")
+            self.event_bus.emit("net", **q)
         elif m == "Network.loadingFinished" and rid in self.reqs:
             q = self.reqs[rid]
             q["state"] = "done"
-            q["time_ms"] = round((p["timestamp"] - q["t0"]) * 1000)
+            _finish_timing(q, p["timestamp"], self.timings.pop(rid, None), downloaded=True)
             q["size"] = p.get("encodedDataLength")
             if q["type"] in ("XHR", "Fetch", "Document"):
                 try:
                     b = self.driver.execute_cdp_cmd("Network.getResponseBody", {"requestId": rid})
-                    q["body"] = b.get("body", "")[:MAX_BODY]
+                    body = b.get("body", "")
+                    q.update(body=body[:MAX_BODY], body_base64=b.get("base64Encoded", False),
+                             body_truncated=len(body) > MAX_BODY)
                 except Exception:
                     pass
             self.event_bus.emit("net", **q)
         elif m == "Network.loadingFailed" and rid in self.reqs:
-            self.reqs[rid].update(state="failed", error=p.get("errorText"))
-            self.event_bus.emit("net", **self.reqs[rid])
+            q = self.reqs[rid]
+            q.update(state="failed", error=p.get("errorText"))
+            _finish_timing(q, p["timestamp"], self.timings.pop(rid, None), downloaded=False)
+            self.event_bus.emit("net", **q)

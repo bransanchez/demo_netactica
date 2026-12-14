@@ -6,8 +6,58 @@
 
 const { createApp, ref, computed, nextTick, onMounted, onUnmounted } = Vue;
 const isCancellationPage = window.location.pathname === '/cancelar';
+const networkTabs = [
+    { id: 'headers', label: 'Headers' },
+    { id: 'response', label: 'Response' },
+    { id: 'timing', label: 'Timing' }
+];
+const timingLabels = {
+    queued: 'En cola',
+    proxy: 'Proxy',
+    dns: 'Resolución DNS',
+    connect: 'Conexión inicial',
+    tls: 'Negociación TLS',
+    send: 'Envío de la petición',
+    wait: 'Espera del primer byte (TTFB)',
+    response: 'Espera y recepción de cabeceras',
+    headers: 'Recepción de cabeceras',
+    download: 'Descarga del contenido',
+    unmeasured: 'Tiempo sin desglose'
+};
+const durationFormat = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
+
+function formatDuration(ms) {
+    if (ms > 0 && ms < 0.01) return '< 0,01 ms';
+    return `${durationFormat.format(ms)} ms`;
+}
+
+function timingSegments(req) {
+    if (req.time_ms == null) return [];
+    const segments = req.timing_segments || [{ phase: 'unmeasured', ms: req.time_ms }];
+    const total = segments.reduce((sum, segment) => sum + segment.ms, 0);
+    return segments.map(segment => ({
+        ...segment,
+        width: total > 0 ? `${(segment.ms / total) * 100}%` : '0%'
+    }));
+}
+
+const NetworkTiming = {
+    template: '#network-timing-template',
+    props: ['request'],
+    setup(props) {
+        const totals = computed(() => {
+            const phases = {};
+            for (const { phase, ms } of timingSegments(props.request)) {
+                phases[phase] = (phases[phase] || 0) + ms;
+            }
+            return phases;
+        });
+        return { totals, timingLabels, formatDuration, timingSegments };
+    }
+};
 
 const app = createApp({
+    components: { NetworkTiming },
     setup() {
         // --- Estado reactivo ---
         const connected = ref(false);
@@ -18,6 +68,13 @@ const app = createApp({
         const requestMap = ref({});
         const infoLines = ref([]);
         const expandedReq = ref(null);
+        const activeNetworkTab = ref('headers');
+        const networkQuery = ref('');
+        const networkType = ref('');
+        const networkErrorsOnly = ref(false);
+        const timingTooltipId = ref(null);
+        const timingTooltipRef = ref(null);
+        const timingTooltipPosition = ref(null);
         const recording = ref(false);
         const videoUrl = ref(null);
         const infoLogRef = ref(null);
@@ -38,9 +95,19 @@ const app = createApp({
             steps.value.filter(s => s.status === 'ok').length
         );
 
-        const sortedRequests = computed(() =>
-            [...requests.value].reverse()
+        const requestTypes = computed(() =>
+            [...new Set(requests.value.map(req => req.rtype).filter(Boolean))].sort()
         );
+        const filteredRequests = computed(() => {
+            const query = networkQuery.value.trim().toLowerCase();
+            return requests.value.filter(req =>
+                (!networkType.value || req.rtype === networkType.value) &&
+                (!networkErrorsOnly.value || req.state === 'failed' || req.status >= 400) &&
+                (!query || [req.url, req.method, req.status, req.rtype]
+                    .some(value => String(value ?? '').toLowerCase().includes(query)))
+            ).reverse();
+        });
+        const timingTooltipRequest = computed(() => requestMap.value[timingTooltipId.value]);
 
         // --- Métodos de utilidad y etiquetas ---
         function statusLabel(status) {
@@ -66,34 +133,55 @@ const app = createApp({
             return url && url.length > 80 ? url.substring(0, 80) + '...' : url;
         }
 
-        function toggleDetail(id) {
-            expandedReq.value = expandedReq.value === id ? null : id;
+        function toggleDetail(id, tab) {
+            hideTimingTooltip();
+            const isOpen = expandedReq.value === id && (!tab || activeNetworkTab.value === tab);
+            expandedReq.value = isOpen ? null : id;
+            activeNetworkTab.value = tab || 'headers';
+            if (!isOpen) {
+                nextTick(() => document.getElementById(`network-tab-${activeNetworkTab.value}`)
+                    ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+            }
         }
 
-        function formatDetail(req) {
-            return [
-                `URL: ${req.url}`,
-                `Método: ${req.method}`,
-                `Tipo: ${req.rtype || '—'}`,
-                `Estado: ${stateLabel(req.state)}`,
-                `Status: ${req.status ?? 'Pendiente'}`,
-                `Tiempo: ${req.time_ms != null ? req.time_ms + ' ms' : 'Pendiente'}`,
-                `Tamaño: ${req.size != null ? req.size + ' bytes' : 'Pendiente'}`,
-                `MIME: ${req.mime || '—'}`,
-                '',
-                'Request headers:',
-                JSON.stringify(req.req_headers || {}, null, 2),
-                '',
-                'Payload:',
-                req.post_data || 'No disponible',
-                '',
-                'Response headers:',
-                JSON.stringify(req.res_headers || {}, null, 2),
-                '',
-                'Response body:',
-                req.body || 'No disponible',
-                req.error ? `\nError: ${req.error}` : ''
-            ].join('\n');
+        function navigateNetworkTabs(event) {
+            const index = networkTabs.findIndex(tab => tab.id === activeNetworkTab.value);
+            const last = networkTabs.length - 1;
+            const destinations = {
+                ArrowLeft: index === 0 ? last : index - 1,
+                ArrowRight: index === last ? 0 : index + 1,
+                Home: 0,
+                End: last
+            };
+            const target = destinations[event.key];
+            if (target === undefined) return;
+            event.preventDefault();
+            activeNetworkTab.value = networkTabs[target].id;
+            document.getElementById(`network-tab-${activeNetworkTab.value}`)?.focus();
+        }
+
+        function showTimingTooltip(id, event) {
+            const anchor = event.currentTarget;
+            if (event.type === 'focus' && !anchor.matches(':focus-visible')) return;
+            timingTooltipId.value = id;
+            timingTooltipPosition.value = null;
+            nextTick(() => {
+                if (timingTooltipId.value !== id || !timingTooltipRef.value) return;
+                const rect = anchor.getBoundingClientRect();
+                const tooltip = timingTooltipRef.value.getBoundingClientRect();
+                const gap = 8;
+                const left = Math.max(gap, Math.min(rect.left, window.innerWidth - tooltip.width - gap));
+                const below = rect.bottom + gap;
+                const above = rect.top - tooltip.height - gap;
+                const top = below + tooltip.height <= window.innerHeight - gap
+                    ? below
+                    : Math.max(gap, above);
+                timingTooltipPosition.value = { top: `${top}px`, left: `${left}px` };
+            });
+        }
+
+        function hideTimingTooltip() {
+            timingTooltipId.value = null;
         }
 
         function addInfoLine(message, ts) {
@@ -184,6 +272,7 @@ const app = createApp({
         }
 
         function handleKeydown(e) {
+            if (e.key === 'Escape') hideTimingTooltip();
             if (!lightbox.value.open) return;
             if (e.key === 'Escape') closeLightbox();
             if (e.key === 'ArrowLeft') navigateLightbox(-1);
@@ -242,6 +331,9 @@ const app = createApp({
                     }));
                     requests.value = [];
                     requestMap.value = {};
+                    expandedReq.value = null;
+                    networkType.value = '';
+                    hideTimingTooltip();
                     infoLines.value = [];
                     videoUrl.value = null;
                     refreshIcons();
@@ -319,12 +411,16 @@ const app = createApp({
                 refreshCancellationAvailability();
             }
             document.addEventListener('keydown', handleKeydown);
+            window.addEventListener('scroll', hideTimingTooltip, true);
+            window.addEventListener('resize', hideTimingTooltip);
             refreshIcons();
         });
 
         onUnmounted(() => {
             if (evtSource) evtSource.close();
             document.removeEventListener('keydown', handleKeydown);
+            window.removeEventListener('scroll', hideTimingTooltip, true);
+            window.removeEventListener('resize', hideTimingTooltip);
         });
 
         return {
@@ -341,12 +437,26 @@ const app = createApp({
             lightbox,
             infoLogRef,
             completedSteps,
-            sortedRequests,
+            filteredRequests,
+            requestTypes,
+            networkQuery,
+            networkType,
+            networkErrorsOnly,
+            networkTabs,
+            activeNetworkTab,
+            navigateNetworkTabs,
+            timingTooltipId,
+            timingTooltipRequest,
+            timingTooltipRef,
+            timingTooltipPosition,
+            showTimingTooltip,
+            hideTimingTooltip,
+            timingSegments,
+            formatDuration,
             statusLabel,
             stateLabel,
             truncateUrl,
             toggleDetail,
-            formatDetail,
             startFlow,
             openCancellation,
             openLightbox,
