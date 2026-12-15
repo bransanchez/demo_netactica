@@ -1,9 +1,33 @@
 """Captura el tráfico de red de Chrome (como la pestaña Network de DevTools)
 usando los logs de rendimiento de Selenium (CDP)."""
-import json, threading, time
-from events import bus
+import json, logging, re, threading, time, uuid
+from events import MAX_CONSOLE_EVENTS, bus
 
 MAX_BODY = 20000
+_BROWSER_POLL_INTERVAL = 1.0
+_MAX_BROWSER_LOG_ERRORS = 3
+_logger = logging.getLogger(__name__)
+_SENSITIVE_ASSIGNMENT = re.compile(
+    r"(?i)\b(password|passwd|passphrase|secret|token|access[_-]?token|"
+    r"refresh[_-]?token|authorization|cookie|api[_-]?key)\b"
+    r"(\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+)
+_SENSITIVE_QUERY = re.compile(
+    r"(?i)([?&](?:password|passwd|secret|token|access[_-]?token|"
+    r"refresh[_-]?token|authorization|cookie|api[_-]?key)=)[^&#\s\"']*"
+)
+_BEARER_TOKEN = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*")
+_COOKIE_HEADER = re.compile(r"(?im)\b(?:cookie|set-cookie)\s*:\s*[^\r\n]*")
+_URL_CREDENTIALS = re.compile(r"(?i)(https?://)[^/@\s]+@")
+
+
+def _sanitize_console_text(value):
+    text = str(value)
+    text = _URL_CREDENTIALS.sub(r"\1[REDACTED]@", text)
+    text = _SENSITIVE_QUERY.sub(r"\1[REDACTED]", text)
+    text = _COOKIE_HEADER.sub("Cookie: [REDACTED]", text)
+    text = _BEARER_TOKEN.sub("Bearer [REDACTED]", text)
+    return _SENSITIVE_ASSIGNMENT.sub(r"\1\2[REDACTED]", text)
 
 
 def _response_details(request, response):
@@ -82,16 +106,22 @@ def _finish_timing(request, end, timing, downloaded):
 
 
 class NetworkCollector(threading.Thread):
-    def __init__(self, driver, event_bus=bus):
+    def __init__(self, driver, event_bus=bus, capture_browser=False):
         super().__init__(daemon=True)
         self.driver = driver
         self.event_bus = event_bus
+        self.capture_browser = capture_browser
+        self.session_id = uuid.uuid4().hex if capture_browser else None
+        self.browser_log_errors = 0
+        self.console_records = 0
+        self._console_limit_reported = False
         self.reqs = {}
         self.timings = {}
         self.stop_flag = threading.Event()
 
     def run(self):
         last_error = None
+        next_browser_poll = time.monotonic()
         while not self.stop_flag.is_set():
             try:
                 for entry in self.driver.get_log("performance"):
@@ -104,6 +134,46 @@ class NetworkCollector(threading.Thread):
                 if error != last_error:
                     self.event_bus.emit("info", message=f"Error capturando tráfico de red: {error}")
                     last_error = error
+
+            if self.capture_browser and time.monotonic() >= next_browser_poll:
+                try:
+                    entries = self.driver.get_log("browser")
+                    self.browser_log_errors = 0
+                    for entry in entries:
+                        if self.console_records >= MAX_CONSOLE_EVENTS:
+                            if not self._console_limit_reported:
+                                _logger.warning(
+                                    "Se alcanzó el límite de registros de consola de la ejecución %s",
+                                    self.session_id,
+                                )
+                                self._console_limit_reported = True
+                            continue
+                        self.event_bus.emit(
+                            "console",
+                            session_id=self.session_id,
+                            timestamp=entry.get("timestamp"),
+                            level=entry.get("level", "INFO"),
+                            message=_sanitize_console_text(entry.get("message", "")),
+                            source=_sanitize_console_text(entry.get("source", "")),
+                        )
+                        self.console_records += 1
+                except Exception as exc:
+                    self.browser_log_errors += 1
+                    _logger.warning(
+                        "Error capturando Browser Console Logs (%s/%s): %s",
+                        self.browser_log_errors,
+                        _MAX_BROWSER_LOG_ERRORS,
+                        _sanitize_console_text(exc),
+                    )
+                    if self.browser_log_errors >= _MAX_BROWSER_LOG_ERRORS:
+                        self.capture_browser = False
+                        _logger.error(
+                            "Se deshabilitó la captura de consola para la ejecución %s",
+                            self.session_id,
+                        )
+                finally:
+                    next_browser_poll = time.monotonic() + _BROWSER_POLL_INTERVAL
+
             time.sleep(0.25)
 
     def stop(self):

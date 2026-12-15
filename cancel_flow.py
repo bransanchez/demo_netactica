@@ -420,7 +420,11 @@ def run_cancellation(driver, itinerary, log=None, capture=None, event_bus=bus):
             driver = runner.build_driver()
             drivers_to_close.append(driver)
 
-        network = NetworkCollector(driver, event_bus=event_bus)
+        network = NetworkCollector(
+            driver,
+            event_bus=event_bus,
+            capture_browser=config.ENABLE_BROWSER_CONSOLE,
+        )
         network.start()
 
         def visible_window_rect(active_driver):

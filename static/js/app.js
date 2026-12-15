@@ -316,6 +316,7 @@ const app = createApp({
                 }
 
                 if (data.type === 'reset') {
+                    document.dispatchEvent(new CustomEvent('developer-console:clear'));
                     const flow = isCancellationPage
                         ? 'Cancelación'
                         : identifyFlow(data.steps || []);
@@ -357,6 +358,12 @@ const app = createApp({
 
                 if (data.type === 'info') {
                     addInfoLine(data.message, data.ts);
+                }
+
+                if (data.type === 'console') {
+                    document.dispatchEvent(new CustomEvent('developer-console:log', {
+                        detail: data
+                    }));
                 }
 
                 if (data.type === 'done') {

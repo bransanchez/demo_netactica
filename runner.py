@@ -204,7 +204,10 @@ STEPS = [
 
 def build_driver():
     opts = webdriver.ChromeOptions()
-    opts.set_capability("goog:loggingPrefs", {"performance": "ALL"})
+    logging_prefs = {"performance": "ALL"}
+    if config.ENABLE_BROWSER_CONSOLE:
+        logging_prefs["browser"] = "ALL"
+    opts.set_capability("goog:loggingPrefs", logging_prefs)
     if config.HEADLESS:
         opts.add_argument("--headless=new")
     else:
@@ -262,7 +265,7 @@ def run_flow():
 
     try:
         driver = build_driver()
-        net = NetworkCollector(driver)
+        net = NetworkCollector(driver, capture_browser=config.ENABLE_BROWSER_CONSOLE)
         net.start()
 
         time.sleep(1.5) 
@@ -567,7 +570,7 @@ def run_hotel():
 
     try:
         driver = build_driver()
-        net = NetworkCollector(driver)
+        net = NetworkCollector(driver, capture_browser=config.ENABLE_BROWSER_CONSOLE)
         net.start()
 
         time.sleep(1.5)

@@ -185,6 +185,75 @@
     text-align: center;
 }
 
+.developer-console-logs {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: #0b1220;
+    font: 11px/1.45 "Cascadia Mono", Consolas, monospace;
+}
+
+.developer-console-logs[hidden],
+.developer-console-empty[hidden] {
+    display: none;
+}
+
+.developer-console-entry {
+    display: grid;
+    grid-template-columns: 82px 58px minmax(0, 1fr);
+    gap: 3px 8px;
+    padding: 7px 12px;
+    border-bottom: 1px solid rgba(46, 64, 90, 0.55);
+}
+
+.developer-console-entry-time {
+    color: #8191a8;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.developer-console-entry-level {
+    font-weight: 700;
+}
+
+.developer-console-entry-info .developer-console-entry-level {
+    color: #93c5fd;
+}
+
+.developer-console-entry-debug .developer-console-entry-level {
+    color: #94a3b8;
+}
+
+.developer-console-entry-warning .developer-console-entry-level {
+    color: #fbbf24;
+}
+
+.developer-console-entry-severe .developer-console-entry-level {
+    color: #fca5a5;
+}
+
+.developer-console-entry-unknown .developer-console-entry-level {
+    color: #cbd5e1;
+}
+
+.developer-console-entry-message,
+.developer-console-entry-source {
+    grid-column: 3;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.developer-console-entry-message {
+    color: #dbe5f2;
+}
+
+.developer-console-entry-source {
+    color: #8191a8;
+    font-size: 10px;
+}
+
 @media (max-width: 900px) {
     .main-content.developer-console-open {
         grid-template-columns: 340px minmax(320px, 1fr) minmax(300px, var(--developer-console-width, 420px));
