@@ -4,3 +4,6 @@ __pycache__/
 *.pyc
 .env
 static/recordings/*
+debug/
+recordings/
+selectores_*.txt
