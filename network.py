@@ -118,6 +118,11 @@ class NetworkCollector(threading.Thread):
         self.reqs = {}
         self.timings = {}
         self.stop_flag = threading.Event()
+        self.capture_lock = threading.Lock()
+        self.captured_requests = {}
+        self.console = []
+        self.navigations = []
+        self.websockets = []
 
     def run(self):
         last_error = None
@@ -179,10 +184,38 @@ class NetworkCollector(threading.Thread):
     def stop(self):
         self.stop_flag.set()
 
+    def collect_browser_console(self):
+        entries = self.driver.get_log("browser")
+        with self.capture_lock:
+            self.console.extend(entries)
+
+    def snapshot(self):
+        with self.capture_lock:
+            return {
+                "requests": list(self.captured_requests.values()),
+                "console": list(self.console),
+                "navigations": list(self.navigations),
+                "websockets": list(self.websockets),
+            }
+
+    def _emit_request(self, request):
+        with self.capture_lock:
+            self.captured_requests[request["id"]] = dict(request)
+        self.event_bus.emit("net", **request)
+
     def _handle(self, msg):
         m, p = msg.get("method"), msg.get("params", {})
         rid = p.get("requestId")
-        if m == "Network.requestWillBeSent":
+        if m == "Page.frameNavigated":
+            frame = p["frame"]
+            with self.capture_lock:
+                self.navigations.append({
+                    "url": frame["url"], "frame_id": frame["id"], "parent_id": frame.get("parentId"),
+                })
+        elif m == "Network.webSocketCreated":
+            with self.capture_lock:
+                self.websockets.append({"url": p["url"]})
+        elif m == "Network.requestWillBeSent":
             timestamp = p["timestamp"]
             redirect = p.get("redirectResponse")
             previous = self.reqs.get(rid)
@@ -191,7 +224,7 @@ class NetworkCollector(threading.Thread):
                 _response_details(previous, redirect)
                 previous.update(state="done", size=redirect.get("encodedDataLength"))
                 _finish_timing(previous, timestamp, redirect.get("timing"), downloaded=False)
-                self.event_bus.emit("net", **previous)
+                self._emit_request(previous)
 
             r = p["request"]
             self.reqs[rid] = {
@@ -201,14 +234,14 @@ class NetworkCollector(threading.Thread):
                 "post_data": r.get("postData"), "t0": timestamp,
                 "status": None, "state": "pending",
             }
-            self.event_bus.emit("net", **self.reqs[rid])
+            self._emit_request(self.reqs[rid])
         elif m == "Network.responseReceived" and rid in self.reqs:
             r = p["response"]
             q = self.reqs[rid]
             _response_details(q, r)
             q["type"] = p.get("type") or q["type"]
             self.timings[rid] = r.get("timing")
-            self.event_bus.emit("net", **q)
+            self._emit_request(q)
         elif m == "Network.loadingFinished" and rid in self.reqs:
             q = self.reqs[rid]
             q["state"] = "done"
@@ -222,9 +255,9 @@ class NetworkCollector(threading.Thread):
                              body_truncated=len(body) > MAX_BODY)
                 except Exception:
                     pass
-            self.event_bus.emit("net", **q)
+            self._emit_request(q)
         elif m == "Network.loadingFailed" and rid in self.reqs:
             q = self.reqs[rid]
             q.update(state="failed", error=p.get("errorText"))
             _finish_timing(q, p["timestamp"], self.timings.pop(rid, None), downloaded=False)
-            self.event_bus.emit("net", **q)
+            self._emit_request(q)

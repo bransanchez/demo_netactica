@@ -1,7 +1,8 @@
 """Servidor de la página en vivo. Uso: python app.py -> http://localhost:5000"""
 import threading
 import traceback
-from flask import Flask, Response, render_template, jsonify
+from flask import Flask, Response, render_template, jsonify, send_from_directory
+from execution_api import api
 from events import bus
 from events import EventBus
 import cancellation_state
@@ -10,6 +11,7 @@ import runner
 from pathlib import Path
 
 app = Flask(__name__, static_folder="static")
+app.register_blueprint(api)
 state = {"running": False, "cancel_running": False, "cancel_started_itinerary": None}
 state_lock = threading.RLock()
 cancel_bus = EventBus()
@@ -22,6 +24,11 @@ RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
 @app.get("/")
 def index():
     return render_template("index.html")
+
+
+@app.get("/visor")
+def capture_viewer():
+    return send_from_directory(app.root_path, "visor_capturas.html")
 
 
 @app.get("/cancelar")
