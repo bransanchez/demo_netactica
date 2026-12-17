@@ -3,6 +3,7 @@ venv/
 __pycache__/
 *.pyc
 .env
-captures/
-recordings/
 static/recordings/*
+debug/
+recordings/
+selectores_*.txt

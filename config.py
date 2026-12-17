@@ -1,6 +1,10 @@
 """Configuración del demo. Ajusta URLs, selectores y credenciales."""
 import os
 
+ENABLE_BROWSER_CONSOLE = os.getenv("ENABLE_BROWSER_CONSOLE", "").strip().lower() in {
+    "1", "true", "yes", "on"
+}
+
 # URL de Login (Página inicial)
 BASE_URL = "https://preprod.netactica.com/NetAdmin/Login.aspx"
 
