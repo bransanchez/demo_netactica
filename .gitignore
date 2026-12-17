@@ -6,3 +6,4 @@ selectores_*.txt
 recordings/
 static/recordings/.vscode/
 debug/
+captures/

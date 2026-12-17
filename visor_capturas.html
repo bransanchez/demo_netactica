@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Historial de capturas · Netactica</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #172438; background: #f4f6fa; }
+    body { margin: 0; }
+    main { max-width: 74rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 3rem); }
+    h1, h2, h3 { line-height: 1.2; }
+    h1 { margin: 0; color: #162f55; }
+    section, .local { margin-block: 1.25rem; padding: 1.25rem; background: white; border: 1px solid #d5dfec; border-radius: .65rem; }
+    .local { border-style: dashed; }
+    .local.dragging { background: #e8f0fc; border-color: #2254a4; }
+    .toolbar, .filters { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+    button, select, input { font: inherit; }
+    button { cursor: pointer; color: #173c73; background: #f0f5fd; border: 1px solid #adc3de; border-radius: .35rem; padding: .3rem .65rem; }
+    button[aria-pressed="true"] { color: white; background: #224a86; border-color: #224a86; }
+    button:disabled { cursor: default; opacity: .55; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: .65rem; border-bottom: 1px solid #d5dfec; vertical-align: top; overflow-wrap: anywhere; }
+    .table-wrap { overflow: auto; margin-block: .75rem; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .65rem; }
+    .metrics div { padding: .65rem; background: #eef3fa; border-radius: .35rem; }
+    dd { margin: 0; font-size: 1.3rem; font-weight: 650; overflow-wrap: anywhere; }
+    .request { border-top: 1px solid #d5dfec; padding: .55rem 0; overflow-wrap: anywhere; }
+    summary { cursor: pointer; }
+    pre { background: #eef3fa; padding: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 25rem; overflow: auto; }
+    [role="status"] { color: #374d69; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Historial de capturas</h1>
+    <p>Las ejecuciones del historial contienen datos filtrados y redactados por seguridad.</p>
+  </header>
+
+  <div class="local" id="drop">
+    <label for="file">Arrastra o selecciona una captura local (.json.gz o .json)</label>
+    <input type="file" id="file" accept=".gz,.json,application/gzip,application/json">
+    <p>Los archivos locales se leen en este navegador y pueden contener datos sin redacción.</p>
+  </div>
+
+  <section id="history" hidden aria-labelledby="history-title">
+    <div class="toolbar">
+      <h2 id="history-title">Ejecuciones</h2>
+      <button id="refresh" type="button">Actualizar</button>
+    </div>
+    <p id="history-status" role="status"></p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Caso</th><th>Resultado</th><th>Itinerario</th><th>Fecha</th><th>Peticiones</th><th>Errores</th></tr></thead>
+        <tbody id="executions"></tbody>
+      </table>
+    </div>
+    <div class="toolbar">
+      <button id="previous" type="button" disabled>Anterior</button>
+      <button id="next" type="button" disabled>Siguiente</button>
+    </div>
+  </section>
+
+  <p id="status" role="status"></p>
+  <section id="execution" hidden aria-labelledby="execution-title">
+    <h2 id="execution-title"></h2>
+    <p id="execution-metadata"></p>
+    <div class="toolbar" aria-label="Vista del caso">
+      <button id="overview-button" type="button" aria-controls="overview" aria-pressed="true">Resumen</button>
+      <button id="detail-button" type="button" aria-controls="technical" aria-pressed="false">Detalle técnico</button>
+    </div>
+    <div id="overview"></div>
+    <div id="technical" hidden>
+      <div class="filters">
+        <label>Buscar URL o método <input id="search" type="search"></label>
+        <label>Tipo <select id="kind"><option value="">Todos</option></select></label>
+        <label><input id="failures" type="checkbox"> Solo errores</label>
+      </div>
+      <p id="request-count" role="status"></p>
+      <div id="requests"></div>
+      <button id="more" type="button" hidden>Mostrar más peticiones</button>
+      <div id="diagnostics"></div>
+    </div>
+  </section>
+</main>
+<script>
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const pageSize = 25;
+  const batchSize = 50;
+  const apiBase = '/api/executions';
+  let offset = 0;
+  let selected;
+  let localLoad = 0;
+  let requestLimit = batchSize;
+
+  function element(tag, content) {
+    const node = document.createElement(tag);
+    if (content !== undefined && content !== null) node.textContent = content;
+    return node;
+  }
+
+  function value(input) {
+    if (input === null || input === undefined || input === '') return '—';
+    if (typeof input === 'boolean') return input ? 'Sí' : 'No';
+    return String(input);
+  }
+
+  function date(input) {
+    if (!input) return '—';
+    const parsed = new Date(input);
+    return Number.isNaN(parsed.valueOf()) ? value(input) : parsed.toLocaleString('es-CO');
+  }
+
+  function rows(input) {
+    return Array.isArray(input) ? input.filter(item => item && typeof item === 'object') : [];
+  }
+
+  function requestError(item) {
+    return Boolean(item.error) || Number(item.status) >= 400 ||
+      ['failed', 'error', 'canceled', 'cancelled'].includes(String(item.state).toLowerCase());
+  }
+
+  function duration(input) {
+    return typeof input === 'number' ? input.toLocaleString('es-CO', { maximumFractionDigits: 2 }) + ' ms' : '—';
+  }
+
+  async function getJSON(path) {
+    const response = await fetch(path, { signal: AbortSignal.timeout(12000) });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || 'HTTP ' + response.status);
+    }
+    return response.json();
+  }
+
+  async function loadHistory(newOffset) {
+    for (const id of ['refresh', 'previous', 'next']) $(id).disabled = true;
+    $('history-status').textContent = 'Consultando el historial…';
+    try {
+      const data = await getJSON(apiBase + '?limit=' + (pageSize + 1) + '&offset=' + newOffset);
+      offset = newOffset;
+      $('executions').replaceChildren();
+      for (const execution of data.executions.slice(0, pageSize)) {
+        const row = element('tr');
+        const link = element('button', execution.caso);
+        link.type = 'button';
+        link.addEventListener('click', () => {
+          localLoad++;
+          openExecution({
+            title: execution.caso, uuid: execution.single_execution_uuid,
+            summary: execution.network_summary || {}, result: execution.resultado,
+            itinerary: execution.itinerario, timestamp: execution.captured_at_utc
+          });
+        });
+        const first = element('td');
+        first.append(link);
+        row.append(first);
+        for (const field of [execution.resultado, execution.itinerario, date(execution.captured_at_utc),
+          execution.network_summary?.total_requests, execution.network_summary?.errors_total]) {
+          row.append(element('td', value(field)));
+        }
+        $('executions').append(row);
+      }
+      $('history-status').textContent = data.executions.length ? '' : 'No hay ejecuciones en esta página.';
+      $('previous').disabled = offset === 0;
+      $('next').disabled = data.executions.length <= pageSize;
+    } catch (error) {
+      $('history-status').textContent = 'Historial no disponible. ' + error.message + ' Puedes abrir un archivo local.';
+      $('previous').disabled = offset === 0;
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  function localBody(capture, request, field) {
+    let body = request[field];
+    if (field === 'request_body') body ??= request.post_data;
+    if (field === 'response_body') body ??= request.body ?? capture.bodies?.[request.id ?? request.request_id];
+    if (request.b64 || request.body_base64 || body?.b64 || body?.base64Encoded) return 'Cuerpo binario';
+    return body?.body ?? body;
+  }
+
+  function localSummary(capture) {
+    const requests = rows(capture.requests);
+    const errors = requests.filter(requestError);
+    const timed = requests.filter(item => Number.isFinite(item.time_ms))
+      .sort((a, b) => b.time_ms - a.time_ms);
+    const console = rows(capture.console);
+    const pages = requests.filter(item => typeof item.page_text === 'string' && item.page_text);
+    const pageText = pages.map(item => item.page_text).join(' ').toLowerCase();
+    const hosts = new Set();
+    for (const item of requests) {
+      try { hosts.add(new URL(item.url).hostname); } catch { /* URL relativa o incompleta */ }
+    }
+    const start = Date.parse(capture.started_at);
+    const end = Date.parse(capture.finished_at);
+    return {
+      total_requests: requests.length, errors_total: errors.length, slowest: timed.slice(0, 5),
+      failed_urls: errors.map(item => ({ url: item.url, status: item.status, reason: item.error || item.state })),
+      console_errors: console.filter(item => /^(error|severe)$/i.test(item.level)).length,
+      console_warnings: console.filter(item => /^warn(ing)?$/i.test(item.level)).length,
+      pages_with_text: pages.length, navigations_count: rows(capture.navigations).length,
+      duration_ms: capture.duration_ms ?? (Number.isFinite(end - start) ? end - start : null),
+      started_at: capture.started_at, finished_at: capture.finished_at, hosts_count: hosts.size,
+      has_confirmation_page: /confirmaci[oó]n/.test(pageText), has_error_page: /\berror\b/.test(pageText),
+      websockets_used: rows(capture.websockets).length > 0, detected_itinerary: capture.itinerario,
+      passed: capture.passed
+    };
+  }
+
+  function textBlock(title, data, expanded = false) {
+    const details = element('details');
+    details.open = expanded;
+    details.append(element('summary', title));
+    details.addEventListener('toggle', () => {
+      if (!details.open || details.querySelector('pre')) return;
+      const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+      details.append(element('pre', text));
+    });
+    return details;
+  }
+
+  function renderSummary(summary) {
+    const metrics = element('dl');
+    metrics.className = 'metrics';
+    for (const [label, field] of [
+      ['Duración', duration(summary.duration_ms)], ['Peticiones', summary.total_requests],
+      ['Hosts', summary.hosts_count], ['Errores', summary.errors_total],
+      ['Errores de Netactica', summary.errors_netactica], ['Errores de terceros', summary.errors_external],
+      ['Errores de consola', summary.console_errors], ['Advertencias de consola', summary.console_warnings],
+      ['Primer error', duration(summary.first_error_at_ms)], ['Páginas con texto', summary.pages_with_text],
+      ['Navegaciones', summary.navigations_count], ['P95', duration(summary.p95_ms)],
+      ['Documento más lento', duration(summary.slowest_document_ms)], ['XHR o Fetch más lento', duration(summary.slowest_xhr_ms)],
+      ['Promedio de documentos', duration(summary.avg_document_ms)], ['Página de error', summary.has_error_page],
+      ['Página de confirmación', summary.has_confirmation_page], ['Frames', summary.frames_used],
+      ['WebSockets', summary.websockets_used], ['Itinerario detectado', summary.detected_itinerary]
+    ]) {
+      const metric = element('div');
+      metric.append(element('dt', label), element('dd', value(field)));
+      metrics.append(metric);
+    }
+    const overview = $('overview');
+    overview.replaceChildren(metrics);
+    if (summary.started_at || summary.finished_at) {
+      overview.append(element('p', 'Inicio ' + date(summary.started_at) + ' · Fin ' + date(summary.finished_at)));
+    }
+    const slowest = rows(summary.slowest);
+    overview.append(element('h3', 'Peticiones más lentas'));
+    if (slowest.length) {
+      const list = element('ol');
+      for (const item of slowest) list.append(element('li', duration(item.time_ms) + ' · ' + value(item.url)));
+      overview.append(list);
+    } else {
+      overview.append(element('p', 'Sin tiempos registrados.'));
+    }
+    overview.append(textBlock('Peticiones con errores', rows(summary.failed_urls)),
+      textBlock('Mensajes frecuentes de consola', rows(summary.top_console_messages)),
+      textBlock('Marcadores de página', summary.page_markers || {}));
+  }
+
+  function setView(technical) {
+    $('overview').hidden = technical;
+    $('technical').hidden = !technical;
+    $('overview-button').setAttribute('aria-pressed', String(!technical));
+    $('detail-button').setAttribute('aria-pressed', String(technical));
+  }
+
+  function openExecution(execution) {
+    selected = execution;
+    $('status').textContent = '';
+    $('execution-title').textContent = value(execution.title);
+    $('execution-metadata').textContent = [
+      execution.result, execution.itinerary, date(execution.timestamp),
+      execution.uuid || 'Archivo local'
+    ].filter(Boolean).join(' · ');
+    $('detail-button').disabled = false;
+    $('execution').hidden = false;
+    renderSummary(execution.summary);
+    setView(false);
+    $('execution').scrollIntoView({ block: 'nearest' });
+  }
+
+  function renderRequests() {
+    if (!selected?.capture) return;
+    const capture = selected.capture;
+    const query = $('search').value.trim().toLowerCase();
+    const kind = $('kind').value;
+    const matches = rows(capture.requests).filter(item =>
+      (!kind || item.type === kind) && (!$('failures').checked || requestError(item)) &&
+      [item.url, item.method].some(field => String(field || '').toLowerCase().includes(query))
+    );
+    $('request-count').textContent = matches.length + ' peticiones';
+    $('requests').replaceChildren();
+    for (const item of matches.slice(0, requestLimit)) {
+      const detail = element('details');
+      detail.className = 'request';
+      detail.append(element('summary', [item.method, item.status ?? item.state, item.type,
+        duration(item.time_ms), item.url].map(value).join(' · ')));
+      detail.addEventListener('toggle', () => {
+        if (!detail.open || detail.childElementCount > 1) return;
+        const timing = item.timing_ms ?? item.timing_segments;
+        const blocks = [
+          ['Headers de petición', item.req_headers], ['Headers de respuesta', item.res_headers],
+          ['Cuerpo de petición', localBody(capture, item, 'request_body')],
+          ['Cuerpo de respuesta', localBody(capture, item, 'response_body')],
+          ['Timing', timing], ['Texto de página', item.page_text],
+          ['Metadatos', { mime: item.mime, size: item.size, error: item.error, from_cache: item.from_cache }]
+        ];
+        for (const [label, field] of blocks) {
+          if (field !== undefined && field !== null) detail.append(textBlock(label, field, true));
+        }
+      });
+      $('requests').append(detail);
+    }
+    $('more').hidden = matches.length <= requestLimit;
+  }
+
+  async function openDetail() {
+    const execution = selected;
+    $('status').textContent = '';
+    if (!execution.capture) {
+      $('detail-button').disabled = true;
+      $('status').textContent = 'Consultando el detalle técnico…';
+      try {
+        const data = await getJSON(apiBase + '/' + encodeURIComponent(execution.uuid) + '/network');
+        if (selected !== execution) return;
+        execution.capture = data.network_capture || { requests: [] };
+        if (data.network_summary) renderSummary(data.network_summary);
+        $('status').textContent = '';
+      } catch (error) {
+        if (selected === execution) $('status').textContent = 'Detalle no disponible. ' + error.message;
+        return;
+      } finally {
+        if (selected === execution) $('detail-button').disabled = false;
+      }
+    }
+    const capture = execution.capture;
+    $('search').value = '';
+    $('failures').checked = false;
+    $('kind').replaceChildren(new Option('Todos', ''));
+    for (const kind of [...new Set(rows(capture.requests).map(item => item.type).filter(Boolean))].sort()) {
+      $('kind').append(new Option(kind, kind));
+    }
+    $('diagnostics').replaceChildren(
+      textBlock('Consola del navegador', rows(capture.console)),
+      textBlock('Navegaciones', rows(capture.navigations)),
+      textBlock('WebSockets', rows(capture.websockets)),
+      textBlock('Frames', rows(capture.frames))
+    );
+    requestLimit = batchSize;
+    renderRequests();
+    setView(true);
+  }
+
+  async function openFile(file) {
+    if (!file) return;
+    const generation = ++localLoad;
+    $('status').textContent = 'Abriendo archivo…';
+    try {
+      const magic = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+      const compressed = magic[0] === 0x1f && magic[1] === 0x8b;
+      const text = compressed
+        ? await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text()
+        : await file.text();
+      const data = JSON.parse(text);
+      const capture = data?.network_capture || data;
+      if (!Array.isArray(capture?.requests)) throw new Error('Se esperaba una captura con peticiones.');
+      const summary = data.network_summary || capture.network_summary || localSummary(capture);
+      if (generation !== localLoad) return;
+      openExecution({
+        capture, summary, result: data.resultado || (summary.passed === true ? 'PASSED' :
+          summary.passed === false ? 'FAILED' : null),
+        title: data.caso || capture.case_name || capture.case_code || file.name,
+        itinerary: data.itinerario || summary.detected_itinerary,
+        timestamp: capture.captured_at
+      });
+    } catch (error) {
+      if (generation === localLoad) $('status').textContent = 'No se pudo abrir la captura. ' + error.message;
+    }
+  }
+
+  $('refresh').addEventListener('click', () => loadHistory(offset));
+  $('previous').addEventListener('click', () => loadHistory(Math.max(0, offset - pageSize)));
+  $('next').addEventListener('click', () => loadHistory(offset + pageSize));
+  $('overview-button').addEventListener('click', () => setView(false));
+  $('detail-button').addEventListener('click', openDetail);
+  $('more').addEventListener('click', () => { requestLimit += batchSize; renderRequests(); });
+  for (const id of ['search', 'kind', 'failures']) $(id).addEventListener('input', () => {
+    requestLimit = batchSize;
+    renderRequests();
+  });
+  $('file').addEventListener('change', event => openFile(event.target.files[0]));
+  $('drop').addEventListener('dragover', event => {
+    event.preventDefault();
+    $('drop').classList.add('dragging');
+  });
+  $('drop').addEventListener('dragleave', () => $('drop').classList.remove('dragging'));
+  $('drop').addEventListener('drop', event => {
+    event.preventDefault();
+    $('drop').classList.remove('dragging');
+    openFile(event.dataTransfer.files[0]);
+  });
+  if (location.protocol !== 'file:') {
+    $('history').hidden = false;
+    loadHistory(0);
+  }
+</script>
+</body>
+</html>

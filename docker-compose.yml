@@ -1,11 +1,41 @@
 services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:14}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-netactica}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-netactica_logs}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
   netactica-demo:
     build: .
+    image: kimarutsu/demo.netactica:latest
     ports:
       - "5000:5000"
     env_file:
       - .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER:-}
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-netactica}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-netactica_logs}
+    depends_on:
+      postgres:
+        condition: service_healthy
     shm_size: "2gb"
     volumes:
       - ./recordings:/app/static/recordings
+      - ./captures:/app/captures
     restart: unless-stopped
+
+volumes:
+  postgres_data:

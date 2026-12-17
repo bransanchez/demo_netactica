@@ -1,5 +1,8 @@
 """Flujo Selenium: login -> reserva -> búsqueda -> selección -> datos -> pago."""
+from calendar import monthrange
+from datetime import date, timedelta
 import os
+import random
 import re
 import base64, traceback, time
 from selenium import webdriver
@@ -14,6 +17,8 @@ import cancellation_state
 from events import bus
 from network import NetworkCollector
 from recorder import ScreenRecorder
+from execution_logs import persist_runner_execution, utc_now
+from uuid import uuid4
 
 BY = {"css": By.CSS_SELECTOR, "xpath": By.XPATH, "id": By.ID}
 
@@ -204,7 +209,7 @@ STEPS = [
 
 def build_driver():
     opts = webdriver.ChromeOptions()
-    opts.set_capability("goog:loggingPrefs", {"performance": "ALL"})
+    opts.set_capability("goog:loggingPrefs", {"performance": "ALL", "browser": "ALL"})
     if config.HEADLESS:
         opts.add_argument("--headless=new")
     else:
@@ -226,6 +231,18 @@ def loc(key):
     return BY[kind], val
 
 
+def _fechas_reserva(hoy=None):
+    """Elige el inicio entre las 30 fechas a partir de tres meses calendario."""
+    hoy = hoy if hoy is not None else date.today()
+    incremento_anio, indice_mes = divmod(hoy.month - 1 + 3, 12)
+    anio = hoy.year + incremento_anio
+    mes = indice_mes + 1
+    dia = min(hoy.day, monthrange(anio, mes)[1])
+    fecha_minima = date(anio, mes, dia)
+    inicio = fecha_minima + timedelta(days=random.randrange(30))
+    return inicio, inicio + timedelta(days=1)
+
+
 def login_netactica(driver, esperar_elemento, click_seguro):
     driver.get(config.BASE_URL)
     esperar_elemento("login_user").send_keys(config.USERNAME)
@@ -238,7 +255,25 @@ def login_netactica(driver, esperar_elemento, click_seguro):
     time.sleep(2)
 
 
-def run_flow():
+def _finish_network_execution(caso, net, succeeded, itinerary, inicio, fin, error, execution_uuid):
+    if net:
+        time.sleep(1)
+        net.stop()
+        if net.ident is not None:
+            net.join(timeout=5)
+        if not net.is_alive():
+            try:
+                net.collect_browser_console()
+            except Exception:
+                bus.emit("info", message="No se pudo recuperar la consola del navegador.")
+    persist_runner_execution(caso, succeeded, itinerary, inicio, fin, error, net, execution_uuid)
+    return net is None or not net.is_alive()
+
+
+def run_flow(single_execution_uuid=None):
+    execution_uuid = single_execution_uuid or uuid4()
+    inicio = utc_now()
+    failure = None
     bus.emit("reset", steps=STEPS)
     driver, net, rec = None, None, None
     current = None
@@ -371,10 +406,12 @@ def run_flow():
                 dst_input.send_keys(Keys.ENTER)
             time.sleep(1)
             
+            ida, vuelta = _fechas_reserva()
             start_date = esperar_elemento("fecha_ida")
-            driver.execute_script(f"arguments[0].value = '{config.FECHA_IDA}';", start_date)
+            driver.execute_script("arguments[0].value = arguments[1];", start_date, ida.strftime("%d-%m-%Y"))
             end_date = esperar_elemento("fecha_vuelta")
-            driver.execute_script(f"arguments[0].value = '{config.FECHA_VUELTA}';", end_date)
+            driver.execute_script("arguments[0].value = arguments[1];", end_date, vuelta.strftime("%d-%m-%Y"))
+            bus.emit("info", message=f"Fechas de vuelo: {ida:%d-%m-%Y} a {vuelta:%d-%m-%Y}.")
             time.sleep(1)
             
             try:
@@ -488,19 +525,20 @@ def run_flow():
     except Exception as e:
         idx = current if current is not None else 0
         bus.emit("step", index=idx, name=STEPS[idx], status="error", error=str(e))
-        bus.emit("done", ok=False, error=traceback.format_exc())
+        failure = traceback.format_exc()
+        bus.emit("done", ok=False, error=failure)
     finally:
-        if rec:
-            rec.stop()
-            video_url = rec.get_video_url()
-            bus.emit("recording_stopped", video_url=video_url)
-
-        if net:
-            time.sleep(1)
-            net.stop()
-            if net.ident is not None:
-                net.join(timeout=5)
-        network_stopped = net is None or not net.is_alive()
+        fin = utc_now()
+        try:
+            if rec:
+                rec.stop()
+                video_url = rec.get_video_url()
+                bus.emit("recording_stopped", video_url=video_url)
+        except Exception:
+            bus.emit("info", message="No se pudo finalizar la grabación local.")
+        network_stopped = _finish_network_execution(
+            "Aéreos", net, flow_succeeded, confirmed_itinerary, inicio, fin, failure, execution_uuid
+        )
         if driver:
             retained = False
             retain_session_result = "no ejecutado"
@@ -543,7 +581,10 @@ HOTEL_STEPS = [
     "Pago procesado"  # <-- Nuevo paso
 ]
 
-def run_hotel():
+def run_hotel(single_execution_uuid=None):
+    execution_uuid = single_execution_uuid or uuid4()
+    inicio = utc_now()
+    failure = None
     bus.emit("reset", steps=HOTEL_STEPS)
     driver, net, rec = None, None, None
     current = None
@@ -666,11 +707,13 @@ def run_hotel():
                 dest.send_keys(Keys.ENTER)
             time.sleep(1)
 
+            entrada, salida = _fechas_reserva()
             checkin = esperar_elemento("hotel_checkin")
-            driver.execute_script(f"arguments[0].value = '{config.HOTEL_FECHA_IDA}';", checkin)
+            driver.execute_script("arguments[0].value = arguments[1];", checkin, entrada.strftime("%d-%m-%Y"))
             checkout = esperar_elemento("hotel_checkout")
-            driver.execute_script(f"arguments[0].value = '{config.HOTEL_FECHA_VUELTA}';", checkout)
+            driver.execute_script("arguments[0].value = arguments[1];", checkout, salida.strftime("%d-%m-%Y"))
             driver.execute_script("arguments[0].blur();", checkout)
+            bus.emit("info", message=f"Fechas de hotel: {entrada:%d-%m-%Y} a {salida:%d-%m-%Y}.")
             time.sleep(2)
 
             try:
@@ -788,19 +831,20 @@ def run_hotel():
     except Exception as e:
         idx = current if current is not None else 0
         bus.emit("step", index=idx, name=HOTEL_STEPS[idx], status="error", error=str(e))
-        bus.emit("done", ok=False, error=traceback.format_exc())
+        failure = traceback.format_exc()
+        bus.emit("done", ok=False, error=failure)
     finally:
-        if rec:
-            rec.stop()
-            video_url = rec.get_video_url()
-            bus.emit("recording_stopped", video_url=video_url)
-
-        if net:
-            time.sleep(1)
-            net.stop()
-            if net.ident is not None:
-                net.join(timeout=5)
-        network_stopped = net is None or not net.is_alive()
+        fin = utc_now()
+        try:
+            if rec:
+                rec.stop()
+                video_url = rec.get_video_url()
+                bus.emit("recording_stopped", video_url=video_url)
+        except Exception:
+            bus.emit("info", message="No se pudo finalizar la grabación local.")
+        network_stopped = _finish_network_execution(
+            "Hoteles", net, flow_succeeded, confirmed_itinerary, inicio, fin, failure, execution_uuid
+        )
         if driver:
             retained = False
             retain_session_result = "no ejecutado"

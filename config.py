@@ -15,14 +15,10 @@ SERVICE  = os.getenv("NETA_SERVICE", "regresion")
 # Datos de la búsqueda aérea
 ORIGEN       = os.getenv("NETA_ORIGEN", "Bogotá")
 DESTINO      = os.getenv("NETA_DESTINO", "Miami")
-FECHA_IDA    = os.getenv("NETA_FECHA_IDA", "14-04-2027")
-FECHA_VUELTA = os.getenv("NETA_FECHA_VUELTA", "21-04-2027")
 ADULTOS      = os.getenv("NETA_ADULTOS", "1")
 
 # Datos de la búsqueda hotelera
 HOTEL_DESTINO      = os.getenv("NETA_HOTEL_DESTINO", "Bogotá")
-HOTEL_FECHA_IDA    = os.getenv("NETA_HOTEL_FECHA_IDA", "11-04-2027")
-HOTEL_FECHA_VUELTA = os.getenv("NETA_HOTEL_FECHA_VUELTA", "12-04-2027")
 HOTEL_HABITACIONES = os.getenv("NETA_HOTEL_HABITACIONES", "1")
 HOTEL_ADULTOS      = os.getenv("NETA_HOTEL_ADULTOS", "1")
 HOTEL_NINOS        = os.getenv("NETA_HOTEL_NINOS", "0")
