@@ -94,22 +94,37 @@ class ScreenRecorder(threading.Thread):
         temporary_path = self.video_path.with_name(
             f"{self.video_path.stem}_h264.tmp.mp4"
         )
+
         try:
             subprocess.run(
                 [
                     "ffmpeg", "-y", "-i", str(self.video_path),
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                    "-movflags", "+faststart", str(temporary_path),
+                    "-c:v", "libx264",
+                    "-preset", "veryfast",
+                    "-crf", "23",
+                    "-pix_fmt", "yuv420p",
+                    "-movflags", "+faststart",
+                    str(temporary_path),
                 ],
                 check=True,
-                timeout=60,
+                timeout=180,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+
             if not temporary_path.exists() or temporary_path.stat().st_size == 0:
-                raise RuntimeError("ffmpeg did not create a valid output file")
+                raise RuntimeError(
+                    "ffmpeg did not create a valid output file"
+                )
+
             os.replace(temporary_path, self.video_path)
-        except Exception:
+
+        except Exception as exc:
+            print(
+                f"ScreenRecorder: error de conversión H.264 ({type(exc).__name__})",
+                flush=True,
+            )
+
             try:
                 temporary_path.unlink(missing_ok=True)
             except OSError:
